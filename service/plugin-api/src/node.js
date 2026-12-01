@@ -82,20 +82,25 @@ function executable(path) {
 }
 
 /**
- * The command to run: an absolute path as given, else the first match on
- * PATH, else where installers usually put it, for a service whose PATH is
- * not the login shell's (launchd and systemd units read no profile), with
- * `elsewhere` first; null when there is none.
+ * Where installers usually put `command`, for a service whose PATH is not
+ * the login shell's (launchd and systemd units read no profile).
  */
-export function findCommand(command, { env = process.env, home = env.HOME || homedir(), elsewhere = [] } = {}) {
+export const usualPlaces = (command, home = process.env.HOME || homedir()) => [
+  `/opt/homebrew/bin/${command}`, `/usr/local/bin/${command}`, join(home, ".local/bin", command), join(home, ".npm-global/bin", command),
+];
+
+/**
+ * The command to run: an absolute path as given, else the first match on
+ * PATH, else the first of `elsewhere` (usualPlaces(), say); null when there
+ * is none.
+ */
+export function findCommand(command, { env = process.env, elsewhere = [] } = {}) {
   if (isAbsolute(command)) return executable(command) ? command : null;
   for (const dir of String(env.PATH || "").split(delimiter).filter(Boolean)) {
     const path = join(dir, command);
     if (executable(path)) return path;
   }
-  if (command.includes("/")) return null;
-  const usual = [`/opt/homebrew/bin/${command}`, `/usr/local/bin/${command}`, join(home, ".local/bin", command), join(home, ".npm-global/bin", command)];
-  return [...elsewhere, ...usual].find(executable) ?? null;
+  return elsewhere.find(executable) ?? null;
 }
 
 // Names that hold a secret: Yolo's own and the other credentials in its .env.

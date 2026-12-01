@@ -21,8 +21,31 @@ const tracked = (...patterns) => execFileSync("git", ["ls-files", "-z", "--", ..
 const problems = [];
 
 // Code without its comments, line by line, so a rule never trips on prose.
+// Strings are kept whole, so a "*/*" or a "//" inside one starts nothing;
+// a comment becomes spaces and keeps its line breaks.
 function codeLines(text) {
-  return text.replace(/\/\*[\s\S]*?\*\//g, (comment) => comment.replace(/[^\n]/g, " ")).split("\n").map((line) => line.replace(/(^|[^:"'`\\])\/\/.*$/, "$1"));
+  let out = "";
+  let quote = null;
+  for (let at = 0; at < text.length; at += 1) {
+    const character = text[at];
+    if (quote) {
+      out += character;
+      if (character === "\\") out += text[++at] ?? "";
+      else if (character === quote || (character === "\n" && quote !== "`")) quote = null;
+    } else if (character === "/" && text[at + 1] === "/") {
+      while (at < text.length && text[at] !== "\n") at += 1;
+      out += "\n";
+    } else if (character === "/" && text[at + 1] === "*") {
+      const end = text.indexOf("*/", at + 2);
+      const comment = text.slice(at, end === -1 ? text.length : end + 2);
+      out += comment.replace(/[^\n]/g, " ");
+      at += comment.length - 1;
+    } else {
+      if (character === "\"" || character === "'" || character === "`") quote = character;
+      out += character;
+    }
+  }
+  return out.split("\n");
 }
 
 // The browser's storage, through stored.js alone.

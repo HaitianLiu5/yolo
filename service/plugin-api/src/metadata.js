@@ -5,10 +5,11 @@
 // Titles compared without case, punctuation, or spaces.
 export const fold = (text) => String(text ?? "").normalize("NFKC").toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, "");
 
-// How well `names` fit `own`: 1 for the same name, 0.75 for one inside the other.
-export function nameScore(names, own) {
+// How well `names` fit `own`: 1 for the same name, 0.75 for one inside the
+// other. Names shorter than `minLength` once folded are not compared.
+export function nameScore(names, own, { minLength = 2 } = {}) {
   let best = 0;
-  for (const name of names.map(fold).filter((value) => value.length > 1)) {
+  for (const name of names.map(fold).filter((value) => value.length >= minLength)) {
     for (const other of own.map(fold).filter(Boolean)) {
       if (name === other) best = 1;
       else if (other.length > 2 && name.length > 2 && (other.includes(name) || name.includes(other))) best = Math.max(best, 0.75);

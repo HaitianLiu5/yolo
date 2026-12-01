@@ -23,7 +23,7 @@ Yolo 是一个功能一个功能长出来的，新代码常常照着最近的相
 - [`service/plugin-api/src/metadata.js`](../../../../service/plugin-api/src/metadata.js)：`wanted(subject)` 读出条目自称是什么（模型的识别结果，否则是标题解析器的提示），`fold`、`nameScore`、`nameConfidence`、`lengthFits`、`yearOf`、`stripHtml` 和 `roundConfidence` 据此给记录打分，所有元数据插件都用，包括 TMDB。
 - [`service/plugin-api/src/agent.js`](../../../../service/plugin-api/src/agent.js)：`agentInstructions()` 和 `agentRequestText()`，即 Claude Code 和 Codex 插件告诉用户本人 agent 的内容；各插件只传入不同之处，也就是它的 agent 对网页搜索的称呼。
 - `srtToVtt()`、`vttFromCues()` 和 `vttTimestamp()`，从 core 的 [`webvtt.js`](../../../../service/core/src/webvtt.js) 转出，节点的 AI 字幕也用它写出；以及同样来自 core 的 `retryAfterMs()`。
-- [`service/plugin-api/src/node.js`](../../../../service/plugin-api/src/node.js)，即 `@useyolo/plugin-api/node` 入口，只供 node 入口使用，因为 Worker 会把 control 入口连同主入口一起打包：`createJsonClient()`（在内存和插件的 `cacheDir` 中保存 30 天，404 记为 null，`secret` 不进入缓存键，`rejected` 用于 401 或 403 拒绝的密钥）、`findCommand()`（先查 PATH，再查常见安装位置）、`childEnv(env, { keep })`（去掉 Yolo 的密钥，保留 CLI 自己的登录变量）和 `signalAll()`。
+- [`service/plugin-api/src/node.js`](../../../../service/plugin-api/src/node.js)，即 `@useyolo/plugin-api/node` 入口，只供 node 入口使用，因为 Worker 会把 control 入口连同主入口一起打包：`createJsonClient()`（在内存和插件的 `cacheDir` 中保存 30 天，404 记为 null，`secret` 不进入缓存键，`rejected` 用于 401 或 403 拒绝的密钥）、`findCommand()`（先查 PATH，再查调用方给出的位置，`usualPlaces()` 即其中一种）、`childEnv(env, { keep })`（去掉 Yolo 的密钥，保留 CLI 自己的登录变量）和 `signalAll()`。
 
 插件保留属于自己的部分：CLI 自己的安装位置（Claude Code 的 `~/.claude/local`）、保留哪个登录变量（Codex agent 插件保留 `CODEX_API_KEY`，模型插件不保留），以及各自的参数和事件解析。
 
@@ -54,4 +54,4 @@ Yolo 是一个功能一个功能长出来的，新代码常常照着最近的相
 
 ## 后果
 
-屏幕保存什么、元数据插件如何给匹配打分、agent 得到什么指令、CLI 拿到什么环境，这些规则都只在一个地方修改，新模块或新插件也只有一种显而易见的写法。副本之间不一致的地方，统一时带来了小的行为变化：TMDB 现在和其他元数据插件一样忽略单字符名称，发送 Yolo 的 user agent，把 403 当作 401 处理，并以新的键保存缓存（旧文件过期后不会再被读取）；运行 Claude Code 的两个插件以同样的方式在 PATH 和常见位置查找它；播放器也接受带小数的 Retry-After。检查是对代码的模式匹配：它能发现对浏览器存储的直接使用和被原样复制的函数，但发现不了改名或改动过的副本，因此这类新的平行实现仍要靠代码审查发现。
+屏幕保存什么、元数据插件如何给匹配打分、agent 得到什么指令、CLI 拿到什么环境，这些规则都只在一个地方修改，新模块或新插件也只有一种显而易见的写法。副本之间不一致的地方，统一时带来了小的行为变化：TMDB 发送 Yolo 的 user agent，把 403 当作 401 处理，并以新的键保存缓存（旧文件过期后不会再被读取）；播放器也接受带小数的 Retry-After。TMDB 仍通过 `nameScore` 的 `minLength` 比较单字符名称，因为电影可能就叫“X”或“M”；用户自己指定的 CLI 命令仍然只在 PATH 上查找。检查是对代码的模式匹配：它能发现对浏览器存储的直接使用和被原样复制的函数，但发现不了改名或改动过的副本，因此这类新的平行实现仍要靠代码审查发现。

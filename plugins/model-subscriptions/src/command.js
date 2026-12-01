@@ -1,15 +1,15 @@
 import { spawn } from "node:child_process";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { childEnv, findCommand } from "@useyolo/plugin-api/node";
+import { childEnv, findCommand, usualPlaces } from "@useyolo/plugin-api/node";
 
 // Running the owner's agent CLIs, codex and claude, as the borrowed sources do
 // (Agent Note 2026-10-25-models-for-plugins).
 
-// Claude Code's own installer puts it under ~/.claude/local.
+// Where installers put the CLIs; Claude Code's own also under ~/.claude/local.
 export const findCli = (command, { env = process.env } = {}) => findCommand(command, {
   env,
-  elsewhere: command === "claude" ? [join(env.HOME || homedir(), ".local/bin/claude"), join(env.HOME || homedir(), ".claude/local/claude")] : [],
+  elsewhere: [...usualPlaces(command, env.HOME || homedir()), ...(command === "claude" ? [join(env.HOME || homedir(), ".claude/local/claude")] : [])],
 });
 
 // The child's environment: the node's, without Yolo's secrets. The CLIs sign

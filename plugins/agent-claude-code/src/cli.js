@@ -15,11 +15,15 @@ export const DESTRUCTIVE_TOOLS = Object.freeze(["remove_device", "queue_remove",
 // that runs commands or edits files.
 export const BUILT_IN_TOOLS = Object.freeze(["WebSearch", "WebFetch"]);
 
-// Claude Code's own installer puts it here; elsewhere, the usual places.
-export const findCli = (command, { env = process.env } = {}) => findCommand(command, {
-  env,
-  elsewhere: [join(env.HOME || homedir(), ".local/bin/claude"), join(env.HOME || homedir(), ".claude/local/claude")],
-});
+// The default command also looks where Claude Code's installers put it; a
+// command the owner named is looked for on PATH only.
+export function findCli(command, { env = process.env } = {}) {
+  const home = env.HOME || homedir();
+  return findCommand(command, {
+    env,
+    elsewhere: command === "claude" ? [join(home, ".local/bin/claude"), join(home, ".claude/local/claude"), "/opt/homebrew/bin/claude", "/usr/local/bin/claude", join(home, ".npm-global/bin/claude")] : [],
+  });
+}
 
 // The child's environment: the node's, without Yolo's secrets. Claude Code
 // signs in with its own login; an explicit CLAUDE_CODE_OAUTH_TOKEN is that

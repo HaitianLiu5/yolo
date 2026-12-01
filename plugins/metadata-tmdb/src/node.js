@@ -21,7 +21,8 @@ const FILM_RUNTIME = 0.25;
 const MAX_CAST = 12;
 const SEARCH_RESULTS = 5;
 
-// A record's names, for nameScore().
+// A record's names, for nameScore(). A film may be one letter ("X", "M"),
+// so every name counts.
 const namesOf = (record) => [record.name, record.original_name, record.title, record.original_title].filter(Boolean);
 
 export function createTmdbMetadata({ key, fetch, cacheDir = null, language: preferred = null } = {}) {
@@ -55,7 +56,7 @@ export function createTmdbMetadata({ key, fetch, cacheDir = null, language: pref
     }
     return [...seen.values()].map((record) => {
       const recordYear = yearOf(record.first_air_date ?? record.release_date);
-      let score = nameScore(names, namesOf(record));
+      let score = nameScore(names, namesOf(record), { minLength: 1 });
       if (year && recordYear) score += recordYear === year ? 0.05 : -0.25;
       return { record, score, year: recordYear };
     }).filter((entry) => entry.score >= 0.5).sort((a, b) => b.score - a.score);
@@ -161,7 +162,7 @@ export function createTmdbMetadata({ key, fetch, cacheDir = null, language: pref
       for (const type of kinds) {
         const found = await tmdb.get(`/search/${type}`, { query, language: lang(language), ...(year ? { [type === "movie" ? "year" : "first_air_date_year"]: year } : {}) });
         for (const record of (found?.results ?? []).slice(0, limit)) {
-          out.push({ id: `${type}/${record.id}`, kind: type === "movie" ? "movie" : "show", title: record.title ?? record.name, year: yearOf(record.release_date ?? record.first_air_date), confidence: roundConfidence(0.5 + 0.4 * nameScore([query], namesOf(record))) });
+          out.push({ id: `${type}/${record.id}`, kind: type === "movie" ? "movie" : "show", title: record.title ?? record.name, year: yearOf(record.release_date ?? record.first_air_date), confidence: roundConfidence(0.5 + 0.4 * nameScore([query], namesOf(record), { minLength: 1 })) });
         }
       }
       return out.slice(0, limit);
