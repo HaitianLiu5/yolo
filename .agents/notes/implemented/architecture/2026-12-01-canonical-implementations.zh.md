@@ -25,7 +25,9 @@ Yolo 是一个功能一个功能长出来的，新代码常常照着最近的相
 - `srtToVtt()`、`vttFromCues()` 和 `vttTimestamp()`，从 core 的 [`webvtt.js`](../../../../service/core/src/webvtt.js) 转出，节点的 AI 字幕也用它写出；以及同样来自 core 的 `retryAfterMs()`。
 - [`service/plugin-api/src/node.js`](../../../../service/plugin-api/src/node.js)，即 `@useyolo/plugin-api/node` 入口，只供 node 入口使用，因为 Worker 会把 control 入口连同主入口一起打包：`createJsonClient()`（在内存和插件的 `cacheDir` 中保存 30 天，404 记为 null，`secret` 不进入缓存键，`rejected` 用于 401 或 403 拒绝的密钥）、`findCommand()`（先查 PATH，再查调用方给出的位置，`usualPlaces()` 即其中一种）、`childEnv(env, { keep })`（去掉 Yolo 的密钥，保留 CLI 自己的登录变量）和 `signalAll()`。
 
-插件保留属于自己的部分：CLI 自己的安装位置（Claude Code 的 `~/.claude/local`）、保留哪个登录变量（Codex agent 插件保留 `CODEX_API_KEY`，模型插件不保留），以及各自的参数和事件解析。
+插件保留属于自己的部分：CLI 自己的安装位置（Claude Code 的 `~/.claude/local`）、保留哪个登录变量，以及各自的参数和事件解析。Codex agent 插件保留 `CODEX_API_KEY`，因为那是用户给 agent 的登录；模型插件不保留它，因为模型插件借用的是 Codex 登录的订阅，保留它会让其他插件的每次调用都记在用户的 API 账户上。
+
+有两个插件读取腾讯体育，各自保留自己的读取代码：`source-tencent-sports` 列出联赛的比赛及其回放，`source-ytdlp` 决定比赛页面播放什么（页面指定的回放或直播频道，否则是英文全场，否则是全场）。列表按同样的规则排列回放和频道，所以排在第一的就是页面会播放的那个。共用的客户端只能放在 `service/` 下的插件 API 里，而那里不出现任何供应商名（[插件架构](2026-10-11-plugin-architecture.zh.md)）；两者都需要、又与供应商无关的部分，即把时长换成秒，用的是插件 API 导出的 core 函数 `parseTimestamp()`。
 
 ### 播放器和节点共用的部分
 
@@ -36,7 +38,7 @@ Yolo 是一个功能一个功能长出来的，新代码常常照着最近的相
 [`scripts/verify-architecture.js`](../../../../scripts/verify-architecture.js) 是 [`scripts/run-gates.js`](../../../../scripts/run-gates.js) `rules` 运行的规则检查之一，在以下情况失败：
 
 - 播放器中除 `stored.js` 外，任何模块的代码里出现 `localStorage` 或 `sessionStorage`；
-- 一个不少于 160 个字符的顶层函数（去掉注释和空白后比较）原样出现在 `scripts/` 之外的两个受跟踪文件里。有意保留的副本连同理由列在检查中；目前列出的是读取腾讯体育的两个插件各自的时长解析函数，因为该 API 归哪个插件尚未决定。
+- 一个不少于 160 个字符的顶层函数（去掉注释和空白后比较）原样出现在 `scripts/` 之外的两个受跟踪文件里。有意保留的副本会连同理由列在检查中；目前没有。
 - 某个包越过了自己的层级导入：插件导入 `@useyolo/plugin-api`（及其 `node` 入口）以外的 Yolo 包，播放器或插件 API 导入 `@useyolo/core` 以外的包，core 导入 Yolo 的其他包，或任一方用相对路径导入自己目录以外的文件；以及 `service/` 下除 Worker 入口和 Hub 的 Durable Object 之外的模块导入 `cloudflare:workers`（[插件架构](2026-10-11-plugin-architecture.zh.md)、[agent 验收](../testing/2026-11-20-agent-acceptance.zh.md)）。这些原本都成立，检查让它们保持下去；
 - `service/` 或 `plugins/` 下的代码读取了一个 `.env.example`、Worker 的 `wrangler.jsonc` 模板（以及 `.dev.vars.example`）都没有写到的环境变量，这样用户了解设置的唯一来源保持完整（[agent 部署](../feature/2026-10-13-agent-deployment.zh.md)）。由机器、服务管理器或 Yolo 自己设置的变量列在检查里。
 

@@ -61,11 +61,8 @@ for (const file of tracked("clients/player/src/*.js", "clients/player/src/**/*.j
 // `const`, compared without comments or spacing; short ones (a clamp, a
 // one-line guard) may repeat.
 const MIN_LENGTH = 160;
-// Copies kept on purpose, each with its reason.
-const KEPT_COPIES = new Map([
-  // Two plugins read the same provider's API; which one owns it is open.
-  ["seconds", "plugins/source-tencent-sports and plugins/source-ytdlp both read Tencent Sports"],
-]);
+// Copies kept on purpose, by function name, each with its reason; none now.
+const KEPT_COPIES = new Map([]);
 const START = /^(?:export\s+)?(?:async\s+)?function\s*\*?\s*(\w+)\s*\(|^(?:export\s+)?const\s+(\w+)\s*=\s*(?:async\s*)?(?:\([^)]*\)|\w+)\s*=>/;
 const copies = new Map();
 for (const file of tracked("*.js").filter((path) => !path.startsWith("scripts/"))) {

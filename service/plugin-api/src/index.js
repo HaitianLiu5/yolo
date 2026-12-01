@@ -26,7 +26,7 @@ export { isHttpUrl, retryAfterMs, YoloError } from "@useyolo/core";
 // The core's reading of a release name or file name: the work's names, its
 // season, episode, and year (Agent Note 2026-10-25-metadata-plugins, "Title
 // hints"), and Chinese numerals as numbers.
-export { chineseNumber, parseReleaseTitle } from "@useyolo/core";
+export { chineseNumber, parseReleaseTitle, parseTimestamp } from "@useyolo/core";
 // Reading a Subject and scoring a record against it, for metadata plugins.
 export { fold, lengthFits, nameConfidence, nameScore, roundConfidence, stripHtml, wanted, yearOf } from "./metadata.js";
 // Subtitles as WebVTT, which screens render.

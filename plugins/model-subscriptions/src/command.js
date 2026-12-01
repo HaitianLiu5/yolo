@@ -14,8 +14,10 @@ export const findCli = (command, { env = process.env } = {}) => findCommand(comm
 
 // The child's environment: the node's, without Yolo's secrets. The CLIs sign
 // in with their own logins; an explicit CLAUDE_CODE_OAUTH_TOKEN is that
-// login, so it stays, as for Ask. CODEX_API_KEY is not kept here,
-// though the Codex agent plugin keeps it.
+// login, a subscription's token, so it stays, as for Ask. CODEX_API_KEY does
+// not: it would bill the owner's API account for every call other plugins
+// make, where this plugin borrows the subscription Codex signed in with. The
+// Codex agent plugin keeps it: there it is the login the owner gave the agent.
 export const cliEnv = (env = process.env) => childEnv(env, { keep: ["CLAUDE_CODE_OAUTH_TOKEN"] });
 
 const MAX_OUTPUT = 4 * 1024 * 1024;
