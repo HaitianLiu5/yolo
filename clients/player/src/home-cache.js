@@ -1,3 +1,5 @@
+import { readStoredJson, removeStored, writeStored } from "./stored.js";
+
 // What this screen showed last (Agent Note 2026-10-11-yolo-web-client): its
 // home rows, the Hub's state for the now-playing bar, and Yolo's devices,
 // kept in localStorage for the paired device, so the next start shows them
@@ -16,14 +18,6 @@ const MAX_BYTES = 1_500_000;
 const WRITE_AFTER_MS = 1_000;
 const ROWS = ["queue", "playlists", "history", "movies", "shows", "feed"];
 
-const storage = () => {
-  try {
-    return globalThis.localStorage ?? null;
-  } catch {
-    return null;
-  }
-};
-
 const keyFor = (deviceId) => `${PREFIX}${deviceId}`;
 
 // What a start shows of the Hub's state: what plays, where, and how. A
@@ -40,16 +34,7 @@ function valid(record) {
 
 /** Every device's record goes: this screen was unpaired or forgotten. */
 export function forgetHomeCaches() {
-  const store = storage();
-  if (!store) return;
-  try {
-    for (let index = store.length - 1; index >= 0; index -= 1) {
-      const key = store.key(index);
-      if (key?.startsWith(PREFIX)) store.removeItem(key);
-    }
-  } catch {
-    // Private mode: nothing was kept.
-  }
+  removeStored(PREFIX);
 }
 
 /**
@@ -66,21 +51,15 @@ export function createHomeCache(deviceId) {
   let discarded = false;
 
   function read() {
-    const store = storage();
-    if (!deviceId || discarded || !store) return null;
-    try {
-      const value = JSON.parse(store.getItem(keyFor(deviceId)) || "null");
-      return valid(value) ? value : null;
-    } catch {
-      return null;
-    }
+    if (!deviceId || discarded) return null;
+    const value = readStoredJson(keyFor(deviceId));
+    return valid(value) ? value : null;
   }
 
   function write() {
     clearTimeout(timer);
     timer = null;
-    const store = storage();
-    if (!record || discarded || !store) return;
+    if (!record || discarded) return;
     record.savedAt = Date.now();
     // Library rows go first when the record grows too big, then everything
     // but the Hub's state: what is playing matters most on the next start.
@@ -90,19 +69,12 @@ export function createHomeCache(deviceId) {
       { ...record, rows: {} },
     ];
     for (const attempt of attempts) {
-      try {
-        const text = JSON.stringify(attempt);
-        if (text.length > MAX_BYTES) continue;
-        store.setItem(keyFor(deviceId), text);
-        // One record: an older pairing's goes.
-        for (let index = store.length - 1; index >= 0; index -= 1) {
-          const key = store.key(index);
-          if (key?.startsWith(PREFIX) && key !== keyFor(deviceId)) store.removeItem(key);
-        }
-        return;
-      } catch {
-        // Over the quota: try smaller.
-      }
+      const text = JSON.stringify(attempt);
+      // Over the quota: try smaller.
+      if (text.length > MAX_BYTES || !writeStored(keyFor(deviceId), text)) continue;
+      // One record: an older pairing's goes.
+      removeStored(PREFIX, { except: keyFor(deviceId) });
+      return;
     }
   }
 

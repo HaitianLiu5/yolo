@@ -23,6 +23,7 @@
 // ignores a saved choice: a computer's or phone's browser zooms by itself.
 
 import { t } from "./i18n.js";
+import { readStored, writeStored } from "./stored.js";
 
 export const DISPLAY_SCALES = Object.freeze([1.0, 1.15, 1.25, 1.35]);
 // A car starts here until the owner picks a size.
@@ -88,25 +89,6 @@ const parseScale = (value) => {
   return value != null && value !== "" && number >= 0.75 && number <= 3 ? number : null;
 };
 
-function storage(win) {
-  return {
-    get(key) {
-      try {
-        return win.localStorage?.getItem(key) ?? null;
-      } catch {
-        return null;
-      }
-    },
-    set(key, value) {
-      try {
-        win.localStorage?.setItem(key, value);
-      } catch {
-        // Private mode or full: the choice lasts for this page only.
-      }
-    },
-  };
-}
-
 // What the boot script applied; a fresh state when it did not run.
 function bootState(win) {
   if (win.__yoloDisplayBoot) return win.__yoloDisplayBoot;
@@ -142,7 +124,6 @@ function measureLayout(win = globalThis) {
  */
 export function createDisplayScale({ win = globalThis, eligible: initiallyEligible = false, record = () => {}, onChange = () => {} } = {}) {
   const boot = bootState(win);
-  const store = storage(win);
   const nativeDpr = boot.devicePixelRatio;
   let eligible = Boolean(initiallyEligible);
   let reportTimer = null;
@@ -199,14 +180,14 @@ export function createDisplayScale({ win = globalThis, eligible: initiallyEligib
 
   // The owner's saved choice: a scale, "native", or null for none.
   function savedChoice() {
-    const value = store.get(CHOICE_KEY);
+    const value = readStored(CHOICE_KEY);
     if (value === "native") return "native";
     return parseScale(value);
   }
 
   // Bring the page in line with `eligible`; `reason` is for the report.
   function settle(reason) {
-    store.set(AUTO_KEY, eligible ? String(CAR_DEFAULT_SCALE) : "native");
+    writeStored(AUTO_KEY, eligible ? String(CAR_DEFAULT_SCALE) : "native");
     if (boot.source === "query") {
       if (reason === "boot" && boot.scale) report("boot");
       return;
@@ -262,7 +243,7 @@ export function createDisplayScale({ win = globalThis, eligible: initiallyEligib
     choose(value) {
       if (!eligible) return;
       const scale = value === "native" ? null : parseScale(value);
-      store.set(CHOICE_KEY, scale ? String(scale) : "native");
+      writeStored(CHOICE_KEY, scale ? String(scale) : "native");
       apply(scale, "owner", "owner");
     },
 

@@ -1,0 +1,25 @@
+# Bilingual-pair consistency record for 2026-12-01-canonical-implementations.md (.agents/notes/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   npm run verify-translation-pairing -- --write .agents/notes/implemented/architecture/2026-12-01-canonical-implementations.md
+/agent-note-one-implementation-for-each-meaning:
+  en: 7941da693627bcd3
+  zh: 33f79faced5e2233
+/agent-note-one-implementation-for-each-meaning/problem:
+  en: 4c577043a8e0e14e
+  zh: 5bbe612fe2344b49
+/agent-note-one-implementation-for-each-meaning/decision:
+  en: 01065f94b03dd7c3
+  zh: ed588ec2914eaba2
+/agent-note-one-implementation-for-each-meaning/decision/the-player-s-browser-storage:
+  en: 77b1af9af6378768
+  zh: 04e94471d992b5e2
+/agent-note-one-implementation-for-each-meaning/decision/enforcement:
+  en: 07e5018c14088c67
+  zh: 50d5dbef328cdd64
+/agent-note-one-implementation-for-each-meaning/alternatives-considered:
+  en: d62cea86553d172a
+  zh: 1bd662db46271c4f
+/agent-note-one-implementation-for-each-meaning/consequences:
+  en: 1c0143e2de1a2979
+  zh: d95bf9867ac3a91b

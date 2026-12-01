@@ -1,3 +1,5 @@
+import { readStored, writeStored } from "./stored.js";
+
 // This screen's media path (Agent Note 2026-10-13-media-off-the-worker). The
 // Hub's welcome lists the node's listeners a device may use (`lan`, `wan`)
 // and the owner's mode for the relay through the Worker: `auto` (the
@@ -88,23 +90,6 @@ export function probeFailure(error, { path = "lan", permission, notAfter, now })
   return "dns_rebinding";
 }
 
-const storageOf = (win) => ({
-  get: (key) => {
-    try {
-      return win.localStorage?.getItem(key) ?? null;
-    } catch {
-      return null;
-    }
-  },
-  set: (key, value) => {
-    try {
-      win.localStorage?.setItem(key, value);
-    } catch {
-      // Private mode: this page only.
-    }
-  },
-});
-
 /**
  * @param {object} options
  * @param {(message: object) => boolean} options.send  the realtime channel's send
@@ -125,8 +110,7 @@ export function createMediaPaths({
   setTimer = (fn, ms) => setTimeout(fn, ms),
   clearTimer = (timer) => clearTimeout(timer),
 }) {
-  const store = storageOf(win);
-  let choice = store.get(LAN_CHOICE_KEY);
+  let choice = readStored(LAN_CHOICE_KEY);
   // The welcome's listeners and relay mode; null until the first welcome.
   let listeners = { lan: null, wan: null };
   let relayMode = "auto";
@@ -212,7 +196,7 @@ export function createMediaPaths({
 
   function lastPaths() {
     try {
-      const value = JSON.parse(store.get(LAST_PATHS_KEY) || "{}");
+      const value = JSON.parse(readStored(LAST_PATHS_KEY) || "{}");
       return value && typeof value === "object" ? value : {};
     } catch {
       return {};
@@ -223,7 +207,7 @@ export function createMediaPaths({
     const kept = Object.entries({ ...lastPaths(), [networkKey()]: { path: path ?? "none", at: now() } })
       .sort(([, a], [, b]) => (b?.at ?? 0) - (a?.at ?? 0))
       .slice(0, LAST_PATHS_KEPT);
-    store.set(LAST_PATHS_KEY, JSON.stringify(Object.fromEntries(kept)));
+    writeStored(LAST_PATHS_KEY, JSON.stringify(Object.fromEntries(kept)));
   }
 
   // One round: every candidate at once; the first in order that answers.
@@ -352,7 +336,7 @@ export function createMediaPaths({
     // which may show the browser's permission prompt.
     async setEnabled(on) {
       choice = on ? "on" : "off";
-      store.set(LAN_CHOICE_KEY, choice);
+      writeStored(LAN_CHOICE_KEY, choice);
       onChange();
       return probe("settings", { owner: on });
     },

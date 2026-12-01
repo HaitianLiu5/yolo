@@ -2,7 +2,7 @@ import { renderSVG } from "uqr";
 import { api } from "./api.js";
 import { h, icons } from "./dom.js";
 import { language, t } from "./i18n.js";
-import { KIND_KEY } from "./mode.js";
+import { storedKind } from "./mode.js";
 import { owner, ownerSignedIn, passkeysSupported, signInWithPasskey } from "./owner.js";
 import { localText } from "./plugins-settings.js";
 
@@ -42,12 +42,7 @@ const entry = () => document.getElementById("home-setup-entry");
 // Typing and the passkey ceremony happen on a phone or computer, never in
 // the car or on a TV.
 function choosesHere() {
-  let kind = null;
-  try {
-    kind = localStorage.getItem(KIND_KEY);
-  } catch {
-    // Private mode: the fingerprint alone.
-  }
+  const kind = storedKind();
   return document.documentElement.dataset.mode !== "car" && kind !== "tv" && passkeysSupported();
 }
 
