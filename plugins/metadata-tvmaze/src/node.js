@@ -1,4 +1,5 @@
-import { createJsonClient, lengthFits, nameConfidence, nameScore, round, stripHtml, wanted, yearOf } from "./fetch-json.js";
+import { lengthFits, nameConfidence, nameScore, roundConfidence, stripHtml, wanted, yearOf } from "@useyolo/plugin-api";
+import { createJsonClient } from "@useyolo/plugin-api/node";
 
 // Official metadata plugin: TVmaze, with no key (Agent Note
 // 2026-10-25-metadata-plugins). It confirms an episode the model or the
@@ -58,7 +59,7 @@ export function createTvmazeMetadata({ fetch, cacheDir = null } = {}) {
     for (const { show, score } of scored) {
       const episode = await episodeOf(show.id, want.season, want.episode);
       const fits = episode ? lengthFits(subject.duration, episode.runtime, EPISODE_RUNTIME) : false;
-      candidates.push(candidate(show, want, episode, round(!episode ? 0.3 : fits === false ? Math.min(score, 0.6) : nameConfidence(score))));
+      candidates.push(candidate(show, want, episode, roundConfidence(!episode ? 0.3 : fits === false ? Math.min(score, 0.6) : nameConfidence(score))));
     }
     return candidates.sort((a, b) => b.confidence - a.confidence);
   }
@@ -96,7 +97,7 @@ export function createTvmazeMetadata({ fetch, cacheDir = null } = {}) {
     if (kind === "movie") return [];
     const found = (await getJson(`${API}/search/shows?q=${encodeURIComponent(query)}`)) ?? [];
     return found.slice(0, limit).map(({ show, score }) => ({
-      id: String(show.id), kind: "show", title: show.name, ...(yearOf(show.premiered) ? { year: yearOf(show.premiered) } : {}), confidence: round(Math.min(1, Number(score) || 0)),
+      id: String(show.id), kind: "show", title: show.name, ...(yearOf(show.premiered) ? { year: yearOf(show.premiered) } : {}), confidence: roundConfidence(Math.min(1, Number(score) || 0)),
     }));
   }
 

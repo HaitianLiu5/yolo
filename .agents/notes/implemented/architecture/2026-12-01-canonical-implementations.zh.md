@@ -6,7 +6,7 @@ Status: implemented
 
 ## 问题
 
-Yolo 是一个功能一个功能长出来的，新代码常常照着最近的相似模块复制一份。到 v0.17.0，同一个语义已经有好几个实现：播放器里有十个模块各自用 `try`/`catch` 包了一层浏览器存储，而且这些副本已经开始走样（一处把文本 `"null"` 存了进去，另一处则删掉这个键）。在一个副本里修好的规则，在其他副本里依然是错的；agent 改一个概念时得先把所有副本找出来，而没有任何东西告诉它这些副本存在。
+Yolo 是一个功能一个功能长出来的，新代码常常照着最近的相似模块复制一份。到 v0.17.0，同一个语义已经有好几个实现：播放器里有十个模块各自用 `try`/`catch` 包了一层浏览器存储，而且这些副本已经开始走样（一处把文本 `"null"` 存了进去，另一处则删掉这个键）；三个元数据插件带着逐字节相同的 JSON 客户端和匹配规则，TMDB 又复制了一份，略有出入；两个 agent 插件和模型插件各自查找用户本人的 CLI、各自从环境中去掉 Yolo 的密钥，两个 agent 插件还各写了一份同样的 agent 指令；播放器和媒体节点各有一套可中止的等待、竞速和限长读取响应体。在一个副本里修好的规则，在其他副本里依然是错的；agent 改一个概念时得先把所有副本找出来，而没有任何东西告诉它这些副本存在。
 
 ## 决策
 
@@ -16,9 +16,28 @@ Yolo 是一个功能一个功能长出来的，新代码常常照着最近的相
 
 [`clients/player/src/stored.js`](../../../../clients/player/src/stored.js) 是播放器里唯一接触 `localStorage` 或 `sessionStorage` 的模块：`readStored` 和 `writeStored` 读写文本，`readStoredJson` 和 `writeStoredJson` 读写 JSON，`removeStored` 删除某个前缀下的所有键。无痕窗口、配额已满或浏览器禁用存储时，读取什么也得不到，写入返回 false，屏幕记下的东西只在本页有效；调用方不再各自处理这种情况。写入 null、undefined 或空文本即删除该键。键名仍归拥有其语义的模块（`yolo.deviceKind` 归模式模块，首页设置通过 `storedKind()` 读取）；`index.html` 和 `public/display-scale-boot.js` 中在任何模块之前运行的内联启动脚本直接读取自己的键。
 
+### 插件共用的部分
+
+插件只从 Yolo 导入 `@useyolo/plugin-api`（[插件架构](2026-10-11-plugin-architecture.zh.md)），所以同一类插件都以同样方式做的事放在这里：
+
+- [`service/plugin-api/src/metadata.js`](../../../../service/plugin-api/src/metadata.js)：`wanted(subject)` 读出条目自称是什么（模型的识别结果，否则是标题解析器的提示），`fold`、`nameScore`、`nameConfidence`、`lengthFits`、`yearOf`、`stripHtml` 和 `roundConfidence` 据此给记录打分，所有元数据插件都用，包括 TMDB。
+- [`service/plugin-api/src/agent.js`](../../../../service/plugin-api/src/agent.js)：`agentInstructions()` 和 `agentRequestText()`，即 Claude Code 和 Codex 插件告诉用户本人 agent 的内容；各插件只传入不同之处，也就是它的 agent 对网页搜索的称呼。
+- [`service/plugin-api/src/subtitles.js`](../../../../service/plugin-api/src/subtitles.js)：`srtToVtt()`，所有提供 SubRip 的来源都用它。
+- `retryAfterMs()`，从 core 转出。
+- [`service/plugin-api/src/node.js`](../../../../service/plugin-api/src/node.js)，即 `@useyolo/plugin-api/node` 入口，只供 node 入口使用，因为 Worker 会把 control 入口连同主入口一起打包：`createJsonClient()`（在内存和插件的 `cacheDir` 中保存 30 天，404 记为 null，`secret` 不进入缓存键，`rejected` 用于 401 或 403 拒绝的密钥）、`findCommand()`（先查 PATH，再查常见安装位置）、`childEnv(env, { keep })`（去掉 Yolo 的密钥，保留 CLI 自己的登录变量）和 `signalAll()`。
+
+插件保留属于自己的部分：CLI 自己的安装位置（Claude Code 的 `~/.claude/local`）、保留哪个登录变量（Codex agent 插件保留 `CODEX_API_KEY`，模型插件不保留），以及各自的参数和事件解析。
+
+### 播放器和节点共用的部分
+
+播放器、控制面和节点都导入 [`@useyolo/core`](../../../../service/core/src/index.js)，其中放着不止一方要做的事：[`fetching.js`](../../../../service/core/src/fetching.js)（`isRetryableStatus`、`retryAfterMs`、`abortReason`、`raceWithAbort`、`abortableWait` 和 `readBoundedBytes`）支撑播放器的 [`network.js`](../../../../clients/player/src/network.js) 和节点的 [`upstream.js`](../../../../service/node/src/media/upstream.js)，两边各自保留自己的重试策略和错误；[`danmaku.js`](../../../../service/core/src/danmaku.js) 中的 `firstAtOrAfter` 供播放器的弹幕排布和节点的评论窗口使用。节点内部，[`transcode.js`](../../../../service/node/src/media/transcode.js) 中的 `ffmpegInputOptions()` 决定 ffmpeg 为截帧和 AI 字幕取声音时如何读取 URL。
+
 ### 强制检查
 
-[`scripts/verify-architecture.js`](../../../../scripts/verify-architecture.js) 是 [`scripts/run-gates.js`](../../../../scripts/run-gates.js) `rules` 运行的规则检查之一：播放器中除 `stored.js` 外，任何模块的代码里出现 `localStorage` 或 `sessionStorage` 都会失败。
+[`scripts/verify-architecture.js`](../../../../scripts/verify-architecture.js) 是 [`scripts/run-gates.js`](../../../../scripts/run-gates.js) `rules` 运行的规则检查之一，在以下情况失败：
+
+- 播放器中除 `stored.js` 外，任何模块的代码里出现 `localStorage` 或 `sessionStorage`；
+- 一个不少于 160 个字符的顶层函数（去掉注释和空白后比较）原样出现在 `scripts/` 之外的两个受跟踪文件里。有意保留的副本连同理由列在检查中；目前列出的是读取腾讯体育的两个插件各自的时长解析函数，因为该 API 归哪个插件尚未决定。
 
 ## 考虑过的替代方案
 
@@ -26,8 +45,12 @@ Yolo 是一个功能一个功能长出来的，新代码常常照着最近的相
 
 **把存储对象传进每个模块。** 这些副本接收 `storage` 或 `win` 参数，只是为了让测试能传入假对象；测试已在 [agent 验收](../testing/2026-11-20-agent-acceptance.zh.md) 中删除，模块级的辅助函数比在每个构造函数里层层传递对象更简单。
 
+**把插件的辅助函数放进 core。** core 会被打包进 Worker、由播放器加载，而插件不能导入它；插件 API 本来就为插件转出了 core 的标题解析器。纯函数放在插件 API 的主入口，control 入口也能用；读文件或启动进程的放在 `node` 入口，Worker 从不打包它。
+
+**播放器和节点共用一个限长请求。** 两者的重试策略不同：播放器会把整个请求连同响应体重试，节点只重试到拿到响应头，再把流交出去。共用的是底层原语；合并策略会改变两边各自的行为。
+
 **用 lint 插件代替脚本。** 为 Yolo 要查的少数几个模式，ESLint 需要配置、解析器和一个依赖；一段基于 `git ls-files` 的短脚本放在现有规则检查里，不到一秒就能跑完。
 
 ## 后果
 
-屏幕保存什么的规则（写入被拒意味着什么、如何删除一个键）只在一个地方修改，新模块要保存东西也只有一种显而易见的方式。检查是对代码的模式匹配：它能发现对浏览器存储的直接使用，但不能发现辅助函数副本以其他形式回来的所有情况，因此不匹配模式的新平行实现仍要靠代码审查发现。
+屏幕保存什么、元数据插件如何给匹配打分、agent 得到什么指令、CLI 拿到什么环境，这些规则都只在一个地方修改，新模块或新插件也只有一种显而易见的写法。副本之间不一致的地方，统一时带来了小的行为变化：TMDB 现在和其他元数据插件一样忽略单字符名称，发送 Yolo 的 user agent，把 403 当作 401 处理，并以新的键保存缓存（旧文件过期后不会再被读取）；运行 Claude Code 的两个插件以同样的方式在 PATH 和常见位置查找它；播放器也接受带小数的 Retry-After。检查是对代码的模式匹配：它能发现对浏览器存储的直接使用和被原样复制的函数，但发现不了改名或改动过的副本，因此这类新的平行实现仍要靠代码审查发现。

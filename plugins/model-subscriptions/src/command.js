@@ -1,52 +1,22 @@
 import { spawn } from "node:child_process";
-import { accessSync, constants } from "node:fs";
 import { homedir } from "node:os";
-import { delimiter, isAbsolute, join } from "node:path";
+import { join } from "node:path";
+import { childEnv, findCommand } from "@useyolo/plugin-api/node";
 
 // Running the owner's agent CLIs, codex and claude, as the borrowed sources do
 // (Agent Note 2026-10-25-models-for-plugins).
 
-// Where installers put the CLIs, for a service whose PATH is not the login
-// shell's (launchd and systemd units read no profile).
-function candidates(command, home) {
-  return [
-    `/opt/homebrew/bin/${command}`,
-    `/usr/local/bin/${command}`,
-    join(home, ".local/bin", command),
-    join(home, ".npm-global/bin", command),
-    ...(command === "claude" ? [join(home, ".claude/local/claude")] : []),
-  ];
-}
+// Claude Code's own installer puts it under ~/.claude/local.
+export const findCli = (command, { env = process.env } = {}) => findCommand(command, {
+  env,
+  elsewhere: command === "claude" ? [join(env.HOME || homedir(), ".local/bin/claude"), join(env.HOME || homedir(), ".claude/local/claude")] : [],
+});
 
-function executable(path) {
-  try {
-    accessSync(path, constants.X_OK);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-// The command to run: an absolute path as given, else the first match on
-// PATH, else a usual install location; null when there is none.
-export function findCommand(command, { env = process.env, home = env.HOME || homedir(), isExecutable = executable } = {}) {
-  if (isAbsolute(command)) return isExecutable(command) ? command : null;
-  for (const dir of String(env.PATH || "").split(delimiter).filter(Boolean)) {
-    const path = join(dir, command);
-    if (isExecutable(path)) return path;
-  }
-  return candidates(command, home).find(isExecutable) ?? null;
-}
-
-// The child's environment: the node's, without Yolo's secrets and other
-// credentials from its .env. The CLIs sign in with their own logins; an
-// explicit CLAUDE_CODE_OAUTH_TOKEN is that login, so it stays, as for Ask.
-const SECRET_NAME = /SECRET|TOKEN|PASSWORD|PASSWD|API_KEY|CREDENTIAL|COOKIE/i;
-const KEPT = new Set(["CLAUDE_CODE_OAUTH_TOKEN"]);
-
-export function childEnv(env = process.env) {
-  return Object.fromEntries(Object.entries(env).filter(([key, value]) => value !== undefined && (KEPT.has(key) || !SECRET_NAME.test(key))));
-}
+// The child's environment: the node's, without Yolo's secrets. The CLIs sign
+// in with their own logins; an explicit CLAUDE_CODE_OAUTH_TOKEN is that
+// login, so it stays, as for Ask. CODEX_API_KEY is not kept here,
+// though the Codex agent plugin keeps it.
+export const cliEnv = (env = process.env) => childEnv(env, { keep: ["CLAUDE_CODE_OAUTH_TOKEN"] });
 
 const MAX_OUTPUT = 4 * 1024 * 1024;
 

@@ -22,11 +22,19 @@
 // Plugins list this package under peerDependencies. The host provides it, so
 // every plugin shares the host's copy and its YoloError class.
 
-export { isHttpUrl, YoloError } from "@useyolo/core";
+export { isHttpUrl, retryAfterMs, YoloError } from "@useyolo/core";
 // The core's reading of a release name or file name: the work's names, its
 // season, episode, and year (Agent Note 2026-10-25-metadata-plugins, "Title
 // hints"), and Chinese numerals as numbers.
 export { chineseNumber, parseReleaseTitle } from "@useyolo/core";
+// Reading a Subject and scoring a record against it, for metadata plugins.
+export { fold, lengthFits, nameConfidence, nameScore, roundConfidence, stripHtml, wanted, yearOf } from "./metadata.js";
+// Subtitle text as WebVTT, which screens render.
+export { srtToVtt } from "./subtitles.js";
+// What an agent plugin tells the owner's agent.
+export { agentInstructions, agentRequestText } from "./agent.js";
+// A plugin's node entry also imports "@useyolo/plugin-api/node": a cached
+// JSON client and the owner's CLIs run without Yolo's secrets.
 
 /**
  * Where an item comes from. `plugin` is the source id that a source plugin

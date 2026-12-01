@@ -1,11 +1,11 @@
 // --- VTT subtitle renderer -------------------------------------------
 
+import { retryAfterMs } from "@useyolo/core";
 import { growingWindow, mergeWindow, pollDue, windowUrl } from "./growing-subtitles.js";
 import { t } from "./i18n.js";
 import { buildCueEndPrefix, parseVTT } from "./subtitle-cues.js";
 import { activeSubtitleGroups, subtitleLineFit, subtitleLineLanguage, subtitlePictureBounds } from "./subtitle-layout.js";
 import { requestText } from "./network.js";
-import { retryAfterMs } from "./subtitle-loading.js";
 
 const subtitleOverlay = document.getElementById("subtitle-overlay");
 const playerContainer = document.getElementById("player-container");

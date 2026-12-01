@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { execFile } from "node:child_process";
 import { Worker } from "node:worker_threads";
 import { extname, resolve } from "node:path";
-import { YoloError } from "@useyolo/plugin-api";
+import { srtToVtt, YoloError } from "@useyolo/plugin-api";
 
 // Plex subtitles: which streams are text
 // (rendered by the player as WebVTT) and which are images (burned in by
@@ -421,13 +421,6 @@ function parseAssCues(ass) {
 function assToVtt(ass) {
   const cues = parseAssCues(ass);
   return `WEBVTT\n\n${cues.map((cue) => `${cue.start} --> ${cue.end}\n${cue.text}`).join("\n\n")}\n`;
-}
-
-function srtToVtt(srt) {
-  return `WEBVTT\n\n${String(srt)
-    .replace(/^\uFEFF/, "")
-    .replace(/\r\n?/g, "\n")
-    .replace(/(\d{2}:\d{2}:\d{2}),(\d{3})/g, "$1.$2")}`;
 }
 
 // `requireCue: false` for a window of a track, which may hold no cue.
