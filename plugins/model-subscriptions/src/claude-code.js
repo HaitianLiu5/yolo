@@ -1,6 +1,6 @@
 import { tmpdir } from "node:os";
 import { YoloError } from "@useyolo/plugin-api";
-import { childEnv, findCommand, runCommand } from "./command.js";
+import { cliEnv, findCli, runCommand } from "./command.js";
 
 // The `claude-code` source (Agent Note 2026-10-25-models-for-plugins): the
 // claude command Ask already runs, driven for one answer with no tools, no
@@ -66,7 +66,7 @@ export function createClaudeCodeSource({ env = process.env, options = {}, run = 
   const signedOutReason = () => (env.CLAUDE_CODE_OAUTH_TOKEN
     ? "Claude Code's CLAUDE_CODE_OAUTH_TOKEN no longer works for the media node: make a new one with claude setup-token, put it in the node's .env, and restart the node"
     : "Claude Code is not signed in for the media node: run claude auth login");
-  const command = () => findCommand(options.command ?? env.CLAUDE_CODE_COMMAND ?? "claude", { env });
+  const command = () => findCli(options.command ?? env.CLAUDE_CODE_COMMAND ?? "claude", { env });
 
   return {
     id: "claude-code",
@@ -89,7 +89,7 @@ export function createClaudeCodeSource({ env = process.env, options = {}, run = 
       const model = options.models?.[request.purpose] ?? options.models?.default ?? DEFAULT_MODEL;
       const { code, stdout, stderr } = await run(binary, claudeArgs(request, model), {
         input: claudePrompt(request.messages),
-        env: childEnv(env),
+        env: cliEnv(env),
         cwd: tmpdir(),
         signal: request.signal,
       });

@@ -1,4 +1,4 @@
-import { YoloError } from "@useyolo/plugin-api";
+import { parseTimestamp, YoloError } from "@useyolo/plugin-api";
 import { BROWSER_USER_AGENT } from "./formats.js";
 
 // Tencent Sports game pages (sports.qq.com/kbsweb/game.htm?mid=…), which
@@ -29,12 +29,14 @@ export function gameOf(value) {
   return mid && /^[\w:-]+$/.test(mid) ? { mid, vid: url.searchParams.get("vid") || null, channel: url.searchParams.get("channel") || null } : null;
 }
 
-// "02:26:13" or "27:44" → seconds.
-export function seconds(value) {
-  const parts = String(value ?? "").split(":").map(Number);
-  if (!parts.length || parts.some((part) => !Number.isFinite(part))) return null;
-  return parts.reduce((total, part) => total * 60 + part, 0) || null;
-}
+// "02:26:13" or "27:44" → seconds; null for none.
+const seconds = (value) => {
+  try {
+    return parseTimestamp(String(value ?? "")) || null;
+  } catch {
+    return null;
+  }
+};
 
 const isWhole = (replay) => /全场/.test(replay.title);
 const isEnglish = (replay) => /英文|英语|English/i.test(`${replay.title} ${replay.language}`);

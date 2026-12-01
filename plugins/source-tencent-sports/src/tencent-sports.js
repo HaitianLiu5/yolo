@@ -1,4 +1,4 @@
-import { YoloError } from "@useyolo/plugin-api";
+import { parseTimestamp, YoloError } from "@useyolo/plugin-api";
 
 // What Tencent Sports says about its games, which answers from anywhere and
 // needs no sign-in: a column's schedule, a game's details with its live
@@ -36,12 +36,14 @@ export function pageGame(value) {
   return mid && /^\d+:\d+$/.test(mid) ? { mid, vid: url.searchParams.get("vid") || null, channel: url.searchParams.get("channel") || null } : null;
 }
 
-// "02:26:13" or "27:44" → seconds.
-function seconds(value) {
-  const parts = String(value ?? "").split(":").map(Number);
-  if (!parts.length || parts.some((part) => !Number.isFinite(part))) return null;
-  return parts.reduce((total, part) => total * 60 + part, 0) || null;
-}
+// "02:26:13" or "27:44" → seconds; null for none.
+const seconds = (value) => {
+  try {
+    return parseTimestamp(String(value ?? "")) || null;
+  } catch {
+    return null;
+  }
+};
 
 const number = (value) => (value === "" || value == null || !Number.isFinite(Number(value)) ? null : Number(value));
 

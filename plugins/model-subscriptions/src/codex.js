@@ -2,7 +2,7 @@ import { readFileSync, statSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { YoloError } from "@useyolo/plugin-api";
-import { childEnv, findCommand, runCommand } from "./command.js";
+import { cliEnv, findCli, runCommand } from "./command.js";
 
 // The `codex` source (Agent Note 2026-10-25-models-for-plugins): Codex's
 // sign-in, borrowed read-only. It reads auth.json in Codex's home and sends
@@ -139,7 +139,7 @@ export function createCodexSource({ env = process.env, options = {}, fetch = glo
     return read.auth;
   }
 
-  const command = () => findCommand(options.command ?? env.CODEX_COMMAND ?? "codex", { env });
+  const command = () => findCli(options.command ?? env.CODEX_COMMAND ?? "codex", { env });
   const expired = (signIn) => signIn.expires !== null && signIn.expires - now() < EXPIRY_MARGIN_MS;
 
   // Codex renews its own sign-in when it runs; at most once in ten minutes.
@@ -148,7 +148,7 @@ export function createCodexSource({ env = process.env, options = {}, fetch = glo
     if (!binary) throw new YoloError("resolve_failed", "Codex's sign-in has expired and the codex command is not on this machine to renew it");
     if (now() - renewed < RENEW_EVERY_MS) throw new YoloError("resolve_failed", "Codex's sign-in has expired: run codex login on the media node's machine");
     renewed = now();
-    const { code } = await run(binary, ["exec", "--skip-git-repo-check", "--ephemeral", "--sandbox", "read-only", "Reply with OK."], { env: childEnv(env), cwd: tmpdir(), signal });
+    const { code } = await run(binary, ["exec", "--skip-git-repo-check", "--ephemeral", "--sandbox", "read-only", "Reply with OK."], { env: cliEnv(env), cwd: tmpdir(), signal });
     const signIn = auth();
     if (code !== 0 || !signIn || expired(signIn)) throw new YoloError("resolve_failed", "Codex's sign-in has expired: run codex login on the media node's machine");
     return signIn;

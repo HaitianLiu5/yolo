@@ -1,4 +1,5 @@
-import { createJsonClient, fold, lengthFits, nameConfidence, nameScore, round, wanted, yearOf } from "./fetch-json.js";
+import { fold, lengthFits, nameConfidence, nameScore, roundConfidence, wanted, yearOf } from "@useyolo/plugin-api";
+import { createJsonClient } from "@useyolo/plugin-api/node";
 
 // Official metadata plugin: Bangumi (bgm.tv), with no key (Agent Note
 // 2026-10-25-metadata-plugins). It knows anime and Japanese and Chinese
@@ -81,7 +82,7 @@ export function createBangumiMetadata({ fetch, cacheDir = null, language: prefer
         id: String(entry.id), kind: want.kind, title: entry.name_cn || entry.name, ...(year ? { year } : {}),
         ...(want.kind === "episode" ? { season: want.season ?? 1, episode: want.episode } : {}),
         ...(episode ? { episodeTitle: episode.name_cn || episode.name } : {}),
-        confidence: round(confidence), ids: { bangumi: String(entry.id) },
+        confidence: roundConfidence(confidence), ids: { bangumi: String(entry.id) },
       });
     }
     // Names that only contain each other match many subjects; keep the closest.

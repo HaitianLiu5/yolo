@@ -1,4 +1,4 @@
-import { toYoloError, YoloError } from "@useyolo/core";
+import { toYoloError, vttFromCues, YoloError } from "@useyolo/core";
 import { silentLogger } from "./log.js";
 import { createAudioReader } from "./media/audio.js";
 import { normalizeTranscript, normalizeTranslation } from "./speech.js";
@@ -41,19 +41,9 @@ const WORK_TIMEOUT_MS = 120_000;
 const PROMPT_CHARS = 400;
 const CONTEXT_LINES = 6;
 
-const pad = (value, length = 2) => String(value).padStart(length, "0");
-
-function vttTime(seconds) {
-  const millis = Math.round(seconds * 1000);
-  const hours = Math.floor(millis / 3_600_000);
-  return `${pad(hours)}:${pad(Math.floor(millis / 60_000) % 60)}:${pad(Math.floor(millis / 1000) % 60)}.${pad(millis % 1000, 3)}`;
-}
-
 const escapeCue = (text) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/-->/g, "→");
 
-function toVtt(cues) {
-  return `WEBVTT\n\n${cues.map(({ start, end, text }) => `${vttTime(start)} --> ${vttTime(end)}\n${escapeCue(text)}\n\n`).join("")}`;
-}
+const toVtt = (cues) => vttFromCues(cues.map((cue) => ({ start: cue.start, end: cue.end, text: escapeCue(cue.text) })));
 
 const isAiTrack = (id) => String(id).startsWith(TRACK_PREFIX);
 

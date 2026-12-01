@@ -1,4 +1,5 @@
 import { DANMAKU_DEFAULTS, danmakuSettingsPatch, normalizeDanmakuSettings } from "@useyolo/core";
+import { readStoredJson, writeStoredJson } from "./stored.js";
 
 // This screen's danmaku settings (Agent Note 2026-10-13-danmaku): kept in
 // the browser, changed in the player's controls, the settings sheet, or by
@@ -23,34 +24,13 @@ export function storedChoices(value) {
   return choices;
 }
 
-function storage(win) {
-  return {
-    get() {
-      try {
-        return JSON.parse(win.localStorage?.getItem(DANMAKU_KEY) ?? "null");
-      } catch {
-        return null;
-      }
-    },
-    set(value) {
-      try {
-        win.localStorage?.setItem(DANMAKU_KEY, JSON.stringify(value));
-      } catch {
-        // Private mode or full: the settings last for this page only.
-      }
-    },
-  };
-}
-
 /**
  * @param {object} [options]
- * @param {Window} [options.win]
  * @param {(settings: object, reason: string, changes: object) => void} [options.onChange]
  *   also what `subscribe` listeners hear; `changes` are the settings that changed
  */
-export function createDanmakuSettings({ win = globalThis, onChange = () => {} } = {}) {
-  const store = storage(win);
-  let choices = storedChoices(store.get());
+export function createDanmakuSettings({ onChange = () => {} } = {}) {
+  let choices = storedChoices(readStoredJson(DANMAKU_KEY));
   let settings = normalizeDanmakuSettings(choices, DANMAKU_DEFAULTS);
   const listeners = new Set([onChange]);
 
@@ -63,7 +43,7 @@ export function createDanmakuSettings({ win = globalThis, onChange = () => {} } 
       if (!Object.keys(changes).length) return settings;
       choices = { ...choices, ...changes };
       settings = { ...settings, ...changes };
-      store.set({ version: VERSION, ...choices });
+      writeStoredJson(DANMAKU_KEY, { version: VERSION, ...choices });
       for (const listener of listeners) listener(settings, reason, changes);
       return settings;
     },

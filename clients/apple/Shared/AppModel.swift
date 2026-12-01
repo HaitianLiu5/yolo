@@ -497,7 +497,12 @@ final class AppModel {
       "sessionId": .string(load.stream.sessionId), "deviceId": (deviceId ?? paired.credential.deviceId).map { .string($0) } ?? .null,
       "network": (network ?? mediaPath?.path).map { .string($0.rawValue) } ?? .null,
     ]
-    if let max = cap ?? quality.requestCap { body["maxVideoKbps"] = max.map { .number(Double($0)) } ?? .null }
+    if let max = cap ?? quality.requestCap {
+      body["maxVideoKbps"] = max.map { .number(Double($0)) } ?? .null
+      // A rate named for this stream is for it alone; where later streams
+      // start is what the reports' `health.rate` keeps, or the owner's choice.
+      if quality.chosen == nil { body["keepRate"] = .bool(false) }
+    }
     do {
       try await APIClient(address: paired.address, credential: paired.credential).play(.object(body))
       return true
@@ -519,7 +524,7 @@ final class AppModel {
     switch quality.observe(sample, now: seconds) {
     case .change(let cap):
       Task {
-        if !(await rebuild(at: player.position, reason: "quality", cap: .some(cap))) { quality.abandon() }
+        if !(await rebuild(at: player.position, reason: "quality", cap: .some(cap))) { quality.abandon(now: seconds) }
       }
     case .kept:
       player.keep(rate: quality.rate)

@@ -27,6 +27,7 @@ import {
 } from "./browse.js";
 import { updateAudioUI, updateSubsUI } from "./track-menus.js";
 import { api, getCredential, saveCredential, setUnauthorizedHandler, thisDeviceId } from "./api.js";
+import { readStored, writeStored } from "./stored.js";
 import { pairDevice } from "./pairing.js";
 import { warmAudioOutput } from "./audio-output.js";
 import { importHls } from "./engine/native-video-player.js";
@@ -866,13 +867,9 @@ function handleMessage(message, { welcomed = true } = {}) {
 // that is itself refused does not reload without end.
 const UPGRADE_RELOAD_KEY = "yolo.upgradeReloadAt";
 function reloadForUpgrade() {
-  let last = 0;
-  try {
-    last = Number(sessionStorage.getItem(UPGRADE_RELOAD_KEY)) || 0;
-    sessionStorage.setItem(UPGRADE_RELOAD_KEY, String(Date.now()));
-  } catch {
-    // Private mode: reload anyway.
-  }
+  // Private mode: reload anyway.
+  const last = Number(readStored(UPGRADE_RELOAD_KEY, { session: true })) || 0;
+  writeStored(UPGRADE_RELOAD_KEY, String(Date.now()), { session: true });
   if (Date.now() - last > 60_000) location.reload();
 }
 
