@@ -22,8 +22,7 @@ Yolo 是一个功能一个功能长出来的，新代码常常照着最近的相
 
 - [`service/plugin-api/src/metadata.js`](../../../../service/plugin-api/src/metadata.js)：`wanted(subject)` 读出条目自称是什么（模型的识别结果，否则是标题解析器的提示），`fold`、`nameScore`、`nameConfidence`、`lengthFits`、`yearOf`、`stripHtml` 和 `roundConfidence` 据此给记录打分，所有元数据插件都用，包括 TMDB。
 - [`service/plugin-api/src/agent.js`](../../../../service/plugin-api/src/agent.js)：`agentInstructions()` 和 `agentRequestText()`，即 Claude Code 和 Codex 插件告诉用户本人 agent 的内容；各插件只传入不同之处，也就是它的 agent 对网页搜索的称呼。
-- [`service/plugin-api/src/subtitles.js`](../../../../service/plugin-api/src/subtitles.js)：`srtToVtt()`，所有提供 SubRip 的来源都用它。
-- `retryAfterMs()`，从 core 转出。
+- `srtToVtt()`、`vttFromCues()` 和 `vttTimestamp()`，从 core 的 [`webvtt.js`](../../../../service/core/src/webvtt.js) 转出，节点的 AI 字幕也用它写出；以及同样来自 core 的 `retryAfterMs()`。
 - [`service/plugin-api/src/node.js`](../../../../service/plugin-api/src/node.js)，即 `@useyolo/plugin-api/node` 入口，只供 node 入口使用，因为 Worker 会把 control 入口连同主入口一起打包：`createJsonClient()`（在内存和插件的 `cacheDir` 中保存 30 天，404 记为 null，`secret` 不进入缓存键，`rejected` 用于 401 或 403 拒绝的密钥）、`findCommand()`（先查 PATH，再查常见安装位置）、`childEnv(env, { keep })`（去掉 Yolo 的密钥，保留 CLI 自己的登录变量）和 `signalAll()`。
 
 插件保留属于自己的部分：CLI 自己的安装位置（Claude Code 的 `~/.claude/local`）、保留哪个登录变量（Codex agent 插件保留 `CODEX_API_KEY`，模型插件不保留），以及各自的参数和事件解析。

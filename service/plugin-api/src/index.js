@@ -29,8 +29,8 @@ export { isHttpUrl, retryAfterMs, YoloError } from "@useyolo/core";
 export { chineseNumber, parseReleaseTitle } from "@useyolo/core";
 // Reading a Subject and scoring a record against it, for metadata plugins.
 export { fold, lengthFits, nameConfidence, nameScore, roundConfidence, stripHtml, wanted, yearOf } from "./metadata.js";
-// Subtitle text as WebVTT, which screens render.
-export { srtToVtt } from "./subtitles.js";
+// Subtitles as WebVTT, which screens render.
+export { srtToVtt, vttFromCues, vttTimestamp } from "@useyolo/core";
 // What an agent plugin tells the owner's agent.
 export { agentInstructions, agentRequestText } from "./agent.js";
 // A plugin's node entry also imports "@useyolo/plugin-api/node": a cached

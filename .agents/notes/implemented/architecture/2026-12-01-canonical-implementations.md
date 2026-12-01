@@ -22,8 +22,7 @@ Plugins import only `@useyolo/plugin-api` from Yolo ([plugin architecture](2026-
 
 - [`service/plugin-api/src/metadata.js`](../../../../service/plugin-api/src/metadata.js): `wanted(subject)` reads what an item says it is (the model's identity, else the title parser's hints), and `fold`, `nameScore`, `nameConfidence`, `lengthFits`, `yearOf`, `stripHtml`, and `roundConfidence` score a record against it, for every metadata plugin, TMDB's included.
 - [`service/plugin-api/src/agent.js`](../../../../service/plugin-api/src/agent.js): `agentInstructions()` and `agentRequestText()`, what the Claude Code and Codex plugins tell the owner's agent; each plugin passes only what differs, the name its agent gives web search.
-- [`service/plugin-api/src/subtitles.js`](../../../../service/plugin-api/src/subtitles.js): `srtToVtt()`, for every source that offers SubRip.
-- `retryAfterMs()`, re-exported from the core.
+- `srtToVtt()`, `vttFromCues()`, and `vttTimestamp()`, re-exported from the core's [`webvtt.js`](../../../../service/core/src/webvtt.js), which the node's AI subtitles write with too; and `retryAfterMs()`, also the core's.
 - [`service/plugin-api/src/node.js`](../../../../service/plugin-api/src/node.js), the `@useyolo/plugin-api/node` entry, for node entries only, since the Worker bundles control entries with the main entry: `createJsonClient()` (30 days in memory and in the plugin's `cacheDir`, a 404 kept as null, `secret` left out of cache keys, `rejected` for a key a 401 or 403 refuses), `findCommand()` (PATH, then the usual install places), `childEnv(env, { keep })` (Yolo's secrets out, the CLI's own login variable kept), and `signalAll()`.
 
 The plugins keep what is theirs: a CLI's own install place (Claude Code's `~/.claude/local`), which login variable stays (`CODEX_API_KEY` for the Codex agent plugin, not for the model plugin), and their arguments and event parsing.

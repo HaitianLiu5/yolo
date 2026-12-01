@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { execFile } from "node:child_process";
 import { Worker } from "node:worker_threads";
 import { extname, resolve } from "node:path";
-import { srtToVtt, YoloError } from "@useyolo/plugin-api";
+import { srtToVtt, vttFromCues, YoloError } from "@useyolo/plugin-api";
 
 // Plex subtitles: which streams are text
 // (rendered by the player as WebVTT) and which are images (burned in by
@@ -446,12 +446,6 @@ function cueSeconds(value) {
   return fields.reduce((total, field) => total * 60 + field, 0);
 }
 
-function cueTimestamp(seconds) {
-  const millis = Math.max(0, Math.round(seconds * 1000));
-  const pad = (value, width = 2) => String(value).padStart(width, "0");
-  return `${pad(Math.floor(millis / 3_600_000))}:${pad(Math.floor(millis / 60_000) % 60)}:${pad(Math.floor(millis / 1000) % 60)}.${pad(millis % 1000, 3)}`;
-}
-
 /** The timed cues of WebVTT text: `{ start, end, settings, text }`, seconds. */
 export function vttCues(vtt) {
   const cues = [];
@@ -468,8 +462,7 @@ export function vttCues(vtt) {
 
 /** WebVTT of the cues that overlap `window` ({ start, end }, seconds), or of all of them without one. */
 export function windowVtt(cues, window = null) {
-  const shown = window ? cues.filter((cue) => cue.end > window.start && cue.start < window.end) : cues;
-  return `WEBVTT\n\n${shown.map((cue) => `${cueTimestamp(cue.start)} --> ${cueTimestamp(cue.end)}${cue.settings}\n${cue.text}`).join("\n\n")}\n`;
+  return vttFromCues(window ? cues.filter((cue) => cue.end > window.start && cue.start < window.end) : cues);
 }
 
 export function analyzeSubtitle(stream, buffer) {
