@@ -9,6 +9,7 @@
 //   @useyolo/plugin-api, the player and the plugin API only @useyolo/core,
 //   the core no other package, and only the Worker's entry and the Hub's
 //   Durable Object import cloudflare:workers.
+// - The Apple apps' adaptive quality uses the player's rules and numbers.
 // - Every environment variable the service and the plugins read is
 //   documented in .env.example or the Worker's wrangler.jsonc template.
 
@@ -117,6 +118,25 @@ for (const file of tracked("*.js")) {
     if (!layer) continue;
     if (specifier.startsWith("@useyolo/") && !layer.packages.includes(specifier)) problems.push(`${file} imports ${specifier}: ${layer.note}`);
     if (specifier.startsWith(".") && !relative(root, join(dirname(file), specifier)).match(/^[^.]/)) problems.push(`${file} imports ${specifier}, outside ${root}`);
+  }
+}
+
+// One adaptive quality on every screen: the player's QUALITY_POLICY and
+// ladder, with the same numbers in Quality.swift (seconds for *Ms).
+{
+  const js = readFileSync(join(ROOT, "clients/player/src/quality.js"), "utf8");
+  const swift = readFileSync(join(ROOT, "clients/apple/YoloKit/Sources/YoloKit/Quality.swift"), "utf8");
+  const policy = js.match(/QUALITY_POLICY = Object\.freeze\(\{([\s\S]*?)\}\);/)?.[1] ?? "";
+  const swiftValues = Object.fromEntries([...swift.matchAll(/static let (\w+)(?::[^=]+)? = ([\d._]+)\b/g)].map(([, name, value]) => [name, Number(value.replaceAll("_", ""))]));
+  const number = (text) => Number(text.replaceAll("_", ""));
+  const ladder = (text) => text?.replace(/\s/g, "");
+  if (ladder(js.match(/QUALITY_LADDER_KBPS = Object\.freeze\(\[([^\]]*)\]/)?.[1]) !== ladder(swift.match(/static let ladder: \[Int\] = \[([^\]]*)\]/)?.[1])) {
+    problems.push("Quality.swift's ladder differs from QUALITY_LADDER_KBPS in clients/player/src/quality.js");
+  }
+  for (const [, key, raw] of policy.matchAll(/^\s*(\w+): ([\d._]+),/gm)) {
+    const name = key.replace(/(Ms|Seconds)$/, "");
+    const value = key.endsWith("Ms") ? number(raw) / 1000 : number(raw);
+    if (swiftValues[name] !== value) problems.push(`QUALITY_POLICY.${key} is ${raw}, but Quality.swift's ${name} is ${swiftValues[name] ?? "missing"}; the Apple apps adapt as the player does`);
   }
 }
 

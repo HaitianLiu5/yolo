@@ -33,6 +33,10 @@ Two plugins read Tencent Sports, and each keeps its own reader: `source-tencent-
 
 The player, the control plane, and the node import [`@useyolo/core`](../../../../service/core/src/index.js), which holds what more than one of them does: [`fetching.js`](../../../../service/core/src/fetching.js) (`isRetryableStatus`, `retryAfterMs`, `abortReason`, `raceWithAbort`, `abortableWait`, and `readBoundedBytes`) under the player's [`network.js`](../../../../clients/player/src/network.js) and the node's [`upstream.js`](../../../../service/node/src/media/upstream.js), each keeping its own retry policy and errors; and `firstAtOrAfter` in [`danmaku.js`](../../../../service/core/src/danmaku.js), for the player's danmaku layout and the node's comment windows. Within the node, `ffmpegInputOptions()` in [`transcode.js`](../../../../service/node/src/media/transcode.js) is how ffmpeg reads a URL for frames and for AI subtitles' sound.
 
+### What every screen decides the same way
+
+The player and the Apple apps cannot share code, so a rule both apply has one written form, the player's, and the Swift port follows it number for number. Adaptive quality is the first: the web player and the Apple apps had drifted apart (the player kept a step down's rate only once it had played, the Apple apps damped a rung that swings and kept every rate they asked for), and both now apply the union, as [adaptive quality](../feature/2026-10-11-adaptive-quality.md) describes, from `QUALITY_POLICY` in [`quality.js`](../../../../clients/player/src/quality.js).
+
 ### Enforcement
 
 [`scripts/verify-architecture.js`](../../../../scripts/verify-architecture.js), one of the rule checks [`scripts/run-gates.js`](../../../../scripts/run-gates.js) `rules` runs, fails:
@@ -40,6 +44,7 @@ The player, the control plane, and the node import [`@useyolo/core`](../../../..
 - when a module of the player other than `stored.js` names `localStorage` or `sessionStorage` in code;
 - when a top-level function of 160 characters or more, compared without comments or spacing, appears whole in two tracked files outside `scripts/`. A copy kept on purpose would be listed in the check with its reason; none is.
 - when a package imports past its layer: a plugin anything of Yolo's but `@useyolo/plugin-api` (and its `node` entry), the player or the plugin API anything but `@useyolo/core`, the core any other package of Yolo, or any of them a file outside its own directory by a relative path; and when a module under `service/` other than the Worker's entry and the Hub's Durable Object imports `cloudflare:workers` ([plugin architecture](2026-10-11-plugin-architecture.md), [agent acceptance](../testing/2026-11-20-agent-acceptance.md)). These held already; the check keeps them;
+- when [`Quality.swift`](../../../../clients/apple/YoloKit/Sources/YoloKit/Quality.swift)'s ladder or any of its numbers differs from the player's `QUALITY_LADDER_KBPS` and `QUALITY_POLICY` (milliseconds there, seconds in Swift);
 - when code under `service/` or `plugins/` reads an environment variable that neither `.env.example` nor the Worker's `wrangler.jsonc` template (nor `.dev.vars.example`) names, so the one place an owner learns a setting stays complete ([agent deployment](../feature/2026-10-13-agent-deployment.md)). Variables the machine, its service manager, or Yolo itself sets are listed in the check.
 
 ## Alternatives considered

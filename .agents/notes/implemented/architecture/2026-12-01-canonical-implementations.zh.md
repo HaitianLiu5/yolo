@@ -33,6 +33,10 @@ Yolo 是一个功能一个功能长出来的，新代码常常照着最近的相
 
 播放器、控制面和节点都导入 [`@useyolo/core`](../../../../service/core/src/index.js)，其中放着不止一方要做的事：[`fetching.js`](../../../../service/core/src/fetching.js)（`isRetryableStatus`、`retryAfterMs`、`abortReason`、`raceWithAbort`、`abortableWait` 和 `readBoundedBytes`）支撑播放器的 [`network.js`](../../../../clients/player/src/network.js) 和节点的 [`upstream.js`](../../../../service/node/src/media/upstream.js)，两边各自保留自己的重试策略和错误；[`danmaku.js`](../../../../service/core/src/danmaku.js) 中的 `firstAtOrAfter` 供播放器的弹幕排布和节点的评论窗口使用。节点内部，[`transcode.js`](../../../../service/node/src/media/transcode.js) 中的 `ffmpegInputOptions()` 决定 ffmpeg 为截帧和 AI 字幕取声音时如何读取 URL。
 
+### 每块屏幕都以同样方式决定的事
+
+播放器和 Apple App 无法共用代码，所以两边都要执行的规则只有一种写法，即播放器的写法，Swift 的移植逐个数值跟随它。第一个是自适应画质：网页播放器和 Apple App 已经各自演化（播放器只在降档后的码率实际播放过之后才记住它，Apple App 会抑制来回跳档，并记住它请求过的每个码率），现在两边都执行两者的合集，见[自适应画质](../feature/2026-10-11-adaptive-quality.zh.md)，数值来自 [`quality.js`](../../../../clients/player/src/quality.js) 中的 `QUALITY_POLICY`。
+
 ### 强制检查
 
 [`scripts/verify-architecture.js`](../../../../scripts/verify-architecture.js) 是 [`scripts/run-gates.js`](../../../../scripts/run-gates.js) `rules` 运行的规则检查之一，在以下情况失败：
@@ -40,6 +44,7 @@ Yolo 是一个功能一个功能长出来的，新代码常常照着最近的相
 - 播放器中除 `stored.js` 外，任何模块的代码里出现 `localStorage` 或 `sessionStorage`；
 - 一个不少于 160 个字符的顶层函数（去掉注释和空白后比较）原样出现在 `scripts/` 之外的两个受跟踪文件里。有意保留的副本会连同理由列在检查中；目前没有。
 - 某个包越过了自己的层级导入：插件导入 `@useyolo/plugin-api`（及其 `node` 入口）以外的 Yolo 包，播放器或插件 API 导入 `@useyolo/core` 以外的包，core 导入 Yolo 的其他包，或任一方用相对路径导入自己目录以外的文件；以及 `service/` 下除 Worker 入口和 Hub 的 Durable Object 之外的模块导入 `cloudflare:workers`（[插件架构](2026-10-11-plugin-architecture.zh.md)、[agent 验收](../testing/2026-11-20-agent-acceptance.zh.md)）。这些原本都成立，检查让它们保持下去；
+- [`Quality.swift`](../../../../clients/apple/YoloKit/Sources/YoloKit/Quality.swift) 的码率阶梯或任何一个数值与播放器的 `QUALITY_LADDER_KBPS` 和 `QUALITY_POLICY` 不同（那边是毫秒，Swift 里是秒）；
 - `service/` 或 `plugins/` 下的代码读取了一个 `.env.example`、Worker 的 `wrangler.jsonc` 模板（以及 `.dev.vars.example`）都没有写到的环境变量，这样用户了解设置的唯一来源保持完整（[agent 部署](../feature/2026-10-13-agent-deployment.zh.md)）。由机器、服务管理器或 Yolo 自己设置的变量列在检查里。
 
 ## 考虑过的替代方案
