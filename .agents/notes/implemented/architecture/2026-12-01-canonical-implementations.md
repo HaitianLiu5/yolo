@@ -37,6 +37,7 @@ The player, the control plane, and the node import [`@useyolo/core`](../../../..
 
 - when a module of the player other than `stored.js` names `localStorage` or `sessionStorage` in code;
 - when a top-level function of 160 characters or more, compared without comments or spacing, appears whole in two tracked files outside `scripts/`. A copy kept on purpose is listed in the check with its reason; the one listed is the duration parser of the two plugins that read Tencent Sports, since which of them owns that API is not decided.
+- when code under `service/` or `plugins/` reads an environment variable that neither `.env.example` nor the Worker's `wrangler.jsonc` template (nor `.dev.vars.example`) names, so the one place an owner learns a setting stays complete ([agent deployment](../feature/2026-10-13-agent-deployment.md)). Variables the machine, its service manager, or Yolo itself sets are listed in the check.
 
 ## Alternatives considered
 
