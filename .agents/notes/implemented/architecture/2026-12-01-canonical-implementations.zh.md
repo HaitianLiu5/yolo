@@ -37,6 +37,7 @@ Yolo 是一个功能一个功能长出来的，新代码常常照着最近的相
 
 - 播放器中除 `stored.js` 外，任何模块的代码里出现 `localStorage` 或 `sessionStorage`；
 - 一个不少于 160 个字符的顶层函数（去掉注释和空白后比较）原样出现在 `scripts/` 之外的两个受跟踪文件里。有意保留的副本连同理由列在检查中；目前列出的是读取腾讯体育的两个插件各自的时长解析函数，因为该 API 归哪个插件尚未决定。
+- 某个包越过了自己的层级导入：插件导入 `@useyolo/plugin-api`（及其 `node` 入口）以外的 Yolo 包，播放器或插件 API 导入 `@useyolo/core` 以外的包，core 导入 Yolo 的其他包，或任一方用相对路径导入自己目录以外的文件；以及 `service/` 下除 Worker 入口和 Hub 的 Durable Object 之外的模块导入 `cloudflare:workers`（[插件架构](2026-10-11-plugin-architecture.zh.md)、[agent 验收](../testing/2026-11-20-agent-acceptance.zh.md)）。这些原本都成立，检查让它们保持下去；
 - `service/` 或 `plugins/` 下的代码读取了一个 `.env.example`、Worker 的 `wrangler.jsonc` 模板（以及 `.dev.vars.example`）都没有写到的环境变量，这样用户了解设置的唯一来源保持完整（[agent 部署](../feature/2026-10-13-agent-deployment.zh.md)）。由机器、服务管理器或 Yolo 自己设置的变量列在检查里。
 
 ## 考虑过的替代方案

@@ -5,12 +5,16 @@
 // - No function is copied whole into another file: one shared by the player,
 //   the control plane, and the node lives in @useyolo/core, one plugins share
 //   in @useyolo/plugin-api.
+// - Each package imports only what its layer may: plugins only
+//   @useyolo/plugin-api, the player and the plugin API only @useyolo/core,
+//   the core no other package, and only the Worker's entry and the Hub's
+//   Durable Object import cloudflare:workers.
 // - Every environment variable the service and the plugins read is
 //   documented in .env.example or the Worker's wrangler.jsonc template.
 
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 
 const ROOT = resolve(import.meta.dirname, "..");
 const tracked = (...patterns) => execFileSync("git", ["ls-files", "-z", "--", ...patterns], { cwd: ROOT, encoding: "utf8" }).split("\0").filter(Boolean);
@@ -69,6 +73,31 @@ for (const file of tracked("*.js").filter((path) => !path.startsWith("scripts/")
 for (const found of copies.values()) {
   if (new Set(found.map(({ where }) => where.split(":")[0])).size < 2) continue;
   problems.push(`${found[0].name}() is copied in ${found.map(({ where }) => where).join(", ")}; keep one in @useyolo/core, @useyolo/plugin-api, or the package's own module`);
+}
+
+// Layers. Each area may import these of Yolo's packages, and no file
+// outside itself by a relative path.
+const LAYERS = [
+  { area: /^plugins\/[^/]+\//, packages: ["@useyolo/plugin-api", "@useyolo/plugin-api/node"], note: "plugins import only @useyolo/plugin-api" },
+  { area: /^clients\/player\//, packages: ["@useyolo/core"], note: "the player imports only @useyolo/core" },
+  { area: /^service\/plugin-api\//, packages: ["@useyolo/core"], note: "the plugin API imports only @useyolo/core" },
+  { area: /^service\/core\//, packages: [], note: "the core imports no other package of Yolo" },
+];
+const WORKERS_RUNTIME = new Set(["service/control/src/index.js", "service/control/src/hub/hub.js"]);
+const IMPORT = /(?:^|[^\w.])(?:import|export)\s*(?:[^'"`;]*?\sfrom\s*)?["']([^"']+)["']|import\(\s*["']([^"']+)["']\s*\)/g;
+for (const file of tracked("*.js")) {
+  const layer = LAYERS.find(({ area }) => area.test(file));
+  const root = layer ? file.match(layer.area)[0] : null;
+  const text = codeLines(readFileSync(join(ROOT, file), "utf8")).join("\n");
+  for (const match of text.matchAll(IMPORT)) {
+    const specifier = match[1] ?? match[2];
+    if (specifier === "cloudflare:workers" && file.startsWith("service/") && !WORKERS_RUNTIME.has(file)) {
+      problems.push(`${file} imports cloudflare:workers; only the Worker's entry and the Hub's Durable Object may, so the rest loads in plain Node`);
+    }
+    if (!layer) continue;
+    if (specifier.startsWith("@useyolo/") && !layer.packages.includes(specifier)) problems.push(`${file} imports ${specifier}: ${layer.note}`);
+    if (specifier.startsWith(".") && !relative(root, join(dirname(file), specifier)).match(/^[^.]/)) problems.push(`${file} imports ${specifier}, outside ${root}`);
+  }
 }
 
 // Configuration: environment variables are documented where an owner sets

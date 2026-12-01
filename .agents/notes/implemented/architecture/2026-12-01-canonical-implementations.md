@@ -37,6 +37,7 @@ The player, the control plane, and the node import [`@useyolo/core`](../../../..
 
 - when a module of the player other than `stored.js` names `localStorage` or `sessionStorage` in code;
 - when a top-level function of 160 characters or more, compared without comments or spacing, appears whole in two tracked files outside `scripts/`. A copy kept on purpose is listed in the check with its reason; the one listed is the duration parser of the two plugins that read Tencent Sports, since which of them owns that API is not decided.
+- when a package imports past its layer: a plugin anything of Yolo's but `@useyolo/plugin-api` (and its `node` entry), the player or the plugin API anything but `@useyolo/core`, the core any other package of Yolo, or any of them a file outside its own directory by a relative path; and when a module under `service/` other than the Worker's entry and the Hub's Durable Object imports `cloudflare:workers` ([plugin architecture](2026-10-11-plugin-architecture.md), [agent acceptance](../testing/2026-11-20-agent-acceptance.md)). These held already; the check keeps them;
 - when code under `service/` or `plugins/` reads an environment variable that neither `.env.example` nor the Worker's `wrangler.jsonc` template (nor `.dev.vars.example`) names, so the one place an owner learns a setting stays complete ([agent deployment](../feature/2026-10-13-agent-deployment.md)). Variables the machine, its service manager, or Yolo itself sets are listed in the check.
 
 ## Alternatives considered
