@@ -85,11 +85,6 @@ export function learnAccountLanguage(value) {
 /** The language the player shows: "en" or "zh-Hans". */
 export const language = () => current;
 
-/** For tests: show `value` from now on. */
-export function useLanguage(value) {
-  current = value;
-}
-
 /**
  * The language that goes with what this screen says to Yolo: the one chosen
  * here or for the account, or else the browser's own (a hint, so a Japanese

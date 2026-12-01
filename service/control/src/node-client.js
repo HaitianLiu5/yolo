@@ -116,7 +116,7 @@ export async function nodeFetch(env, path, {
   return data;
 }
 
-// Thin per-env wrapper so callers and tests can swap the transport.
+// The node's routes for one env, by method.
 export function createNodeClient(env) {
   return {
     request: (path, options) => nodeFetch(env, path, options),

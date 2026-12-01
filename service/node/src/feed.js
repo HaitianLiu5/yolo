@@ -144,9 +144,10 @@ function keepNewest(map, max) {
 
 /**
  * `sources` is the source registry; `dir` where the snapshot is kept, or null
- * for memory only. The rest are for tests.
+ * for memory only.
  */
-export function createFeed({ sources, dir = null, logger = silentLogger, now = () => Date.now(), paceMs = PACE_MS, random = Math.random, passEveryMs = PASS_EVERY_MS }) {
+export function createFeed({ sources, dir = null, logger = silentLogger }) {
+  const now = () => Date.now();
   const path = dir ? resolve(dir, "feed.json") : null;
   if (dir) {
     try {
@@ -229,9 +230,9 @@ export function createFeed({ sources, dir = null, logger = silentLogger, now = (
   }
 
   const digests = () => Object.values(snapshot.digests);
-  const pause = (startedAt) => (now() - startedAt >= ASKED_NOBODY_MS && paceMs > 0
+  const pause = (startedAt) => (now() - startedAt >= ASKED_NOBODY_MS && PACE_MS > 0
     ? new Promise((done) => {
-      setTimeout(done, paceMs).unref?.();
+      setTimeout(done, PACE_MS).unref?.();
     })
     : Promise.resolve());
 
@@ -269,7 +270,7 @@ export function createFeed({ sources, dir = null, logger = silentLogger, now = (
 
   function nextRead(follow, entries) {
     const every = busy(entries) ? READ_BUSY_MS : follow.kind === "schedule" ? READ_SCHEDULE_MS : READ_CHANNEL_MS;
-    return now() + every * (1 - READ_JITTER + random() * READ_JITTER * 2);
+    return now() + every * (1 - READ_JITTER + Math.random() * READ_JITTER * 2);
   }
 
   // What is read for these active follows: the most followed first.
@@ -335,7 +336,7 @@ export function createFeed({ sources, dir = null, logger = silentLogger, now = (
 
   function startPasses() {
     if (passTimer) return;
-    passTimer = setInterval(() => void work(), passEveryMs);
+    passTimer = setInterval(() => void work(), PASS_EVERY_MS);
     passTimer.unref?.();
   }
 
@@ -437,8 +438,6 @@ export function createFeed({ sources, dir = null, logger = silentLogger, now = (
       return { proposed };
     },
     rows,
-    /** Runs when any work now in progress has finished; for tests. */
-    settled: () => running ?? Promise.resolve(),
     /** Stops the timers and writes the snapshot. */
     close() {
       clearInterval(passTimer);
