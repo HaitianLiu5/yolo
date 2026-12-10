@@ -2045,6 +2045,16 @@
         }
       }
     },
+    "Yolo could not skip there": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法跳转到该位置"
+          }
+        }
+      }
+    },
     "Yolo could not change the quality" : {
       "localizations" : {
         "zh-Hans" : {

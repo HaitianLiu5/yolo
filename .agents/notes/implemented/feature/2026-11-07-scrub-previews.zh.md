@@ -39,6 +39,8 @@ Status: implemented
 
 卡片在进度条上方跟着手指走，到两端时保持在屏幕内：图片保持视频的比例，宽度是进度条的四分之一，介于 180 到 320 点，下面是时间。拖动时中间的控件让出位置，播放在卡片后面继续。
 
+用户松开时间轴时，Apple 播放器先在当前流里跳转。如果目标超出已知的可跳转范围、跳转失败，或八秒后仍未完成，App 会从目标时间请求新流并保留原先的播放或暂停状态。新的跳转或播放器条目更换时会取消旧的跳转检查。
+
 ### Apple TV app
 
 AVKit 没有办法给它的进度条提供图片，也读不到拖动的位置，所以 `AVPlayerViewController` 关闭 `showsPlaybackControls`，只显示画面，由 [`PlayerTransport.swift`](../../../../clients/apple/TV/PlayerTransport.swift) 绘制控件并接收遥控器操作：

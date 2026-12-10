@@ -79,6 +79,7 @@ final class AppModel {
   private(set) var shareLink: URL?
   private var shareHide: Task<Void, Never>?
   var playError: String?
+  @ObservationIgnored private var localSeekID: UUID?
   /// What agents placed on this screen (Agent Note 2026-10-21-agent-canvas),
   /// drawn as of `canvasNow`, which moves when the next object expires.
   private(set) var canvas = Canvas()
@@ -409,14 +410,24 @@ final class AppModel {
   /// The owner sought with the app's own controls; a position the stream
   /// cannot reach takes a new stream there.
   func seekHere(to position: Double) {
-    guard player.current != nil else { return }
-    if !player.ownerSeek(to: position) {
-      ownActions?.note(.seek)
-      Task { await requestStream(at: position) }
+    guard let session = player.sessionId else { return }
+    let autoplay = player.isPlaying
+    let seekID = UUID()
+    localSeekID = seekID
+    ownActions?.note(.seek)
+    player.ownerSeek(to: position) { [weak self] in
+      Task { @MainActor in
+        guard let self, self.localSeekID == seekID, self.player.sessionId == session else { return }
+        if !(await self.rebuild(at: position, reason: "seek", autoplay: autoplay)),
+           self.localSeekID == seekID, self.player.sessionId == session {
+          self.playError = t("Yolo could not skip there")
+        }
+      }
     }
   }
 
   private func seek(to position: Double) {
+    localSeekID = nil
     if !player.seek(to: position) { Task { await requestStream(at: position) } }
   }
 
@@ -490,10 +501,10 @@ final class AppModel {
   /// Asks for a new stream of what plays, in place of the one on screen,
   /// with the device's bitrate cap once a stream told it (as the player's
   /// `requestCap()`); `cap` overrides it for a quality change.
-  private func rebuild(at position: Double, reason: String, cap: Int?? = nil, network: MediaPath?? = nil) async -> Bool {
+  private func rebuild(at position: Double, reason: String, cap: Int?? = nil, network: MediaPath?? = nil, autoplay: Bool? = nil) async -> Bool {
     guard let paired, let load = player.current, let source = load.item?["source"] else { return false }
     var body: [String: JSONValue] = [
-      "source": source, "startTime": .number(position), "reason": .string(reason), "autoplay": .bool(player.isPlaying || load.autoplay && reason == "recovery"),
+      "source": source, "startTime": .number(position), "reason": .string(reason), "autoplay": .bool(autoplay ?? (player.isPlaying || load.autoplay && reason == "recovery")),
       "sessionId": .string(load.stream.sessionId), "deviceId": (deviceId ?? paired.credential.deviceId).map { .string($0) } ?? .null,
       "network": (network ?? mediaPath?.path).map { .string($0.rawValue) } ?? .null,
     ]
