@@ -39,6 +39,8 @@ A read takes at most 12 seconds, and three run at once; a fourth is refused, not
 
 The card follows the finger above the timeline, kept on screen at its ends: the picture in the video's shape, a quarter of the timeline wide, between 180 and 320 points, with the time under it. The middle controls give it their room during the drag, and playback goes on behind it.
 
+When the owner releases the timeline, the Apple player first tries to seek in the current stream. If the target is outside its known seekable ranges, the seek fails, or it still has not settled after eight seconds, the app requests a new stream at the requested item time and keeps the prior play or pause state. A newer seek or a replaced player item cancels the old seek check.
+
 ### The Apple TV app
 
 AVKit offers no way to give its transport bar a picture or to read where a scrub stands, so `AVPlayerViewController` shows only the picture, with `showsPlaybackControls` off, and [`PlayerTransport.swift`](../../../../clients/apple/TV/PlayerTransport.swift) draws the controls and takes the remote:
