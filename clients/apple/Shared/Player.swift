@@ -84,6 +84,8 @@ final class Player {
   /// Counts the streams started, so a seek that completes after the next
   /// stream started is told apart from that stream's own.
   @ObservationIgnored private var loads = 0
+  @ObservationIgnored private var ownerSeekID: UUID?
+  @ObservationIgnored private var ownerSeekDeadline: Task<Void, Never>?
   /// AVPlayer may announce one of this app's seeks after it completed.
   @ObservationIgnored private var ownSeekSettlesAt = ContinuousClock.now
   @ObservationIgnored private var wasPlaying = false
@@ -409,6 +411,7 @@ final class Player {
   /// Seeks to an item position. False when the position lies before the
   /// stream's first segment, which takes a new stream.
   func seek(to position: Double) -> Bool {
+    cancelOwnerSeek()
     guard let target = timeline.streamTime(position) else { return false }
     finished = nil
     if starting != nil { starting = position }
@@ -422,14 +425,56 @@ final class Player {
     return true
   }
 
-  /// The owner's seek from the app's own controls, to an item position.
-  /// AVPlayer announces it as a time jump, which tells AppModel it was the
-  /// owner's. False before a resumed stream's first segment.
-  func ownerSeek(to position: Double) -> Bool {
-    guard let target = timeline.streamTime(position) else { return false }
+  /// A scrub can land outside the part of a stream AVPlayer can seek in,
+  /// or stall while AVPlayer waits for the target segment to arrive.
+  func ownerSeek(to position: Double, fallback: @escaping @MainActor () -> Void) {
+    cancelOwnerSeek()
+    guard let item = player.currentItem,
+          let target = timeline.streamTime(position) else { fallback(); return }
+    let time = CMTime(seconds: target, preferredTimescale: 600)
+    let ranges = item.seekableTimeRanges.map(\.timeRangeValue)
+    if !ranges.isEmpty && !ranges.contains(where: { $0.start <= time && time <= $0.end }) {
+      fallback()
+      return
+    }
+
     finished = nil
-    player.seek(to: CMTime(seconds: target, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
-    return true
+    let id = UUID()
+    ownerSeekID = id
+    ownerSeekDeadline = Task { [weak self] in
+      do { try await Task.sleep(for: .seconds(8)) } catch { return }
+      guard let self, self.ownerSeekID == id else { return }
+      let landed = self.player.currentTime().seconds
+      self.cancelOwnerSeek()
+      if landed.isFinite, abs(landed - target) <= 2,
+         self.player.timeControlStatus != .waitingToPlayAtSpecifiedRate {
+        self.update(force: true)
+      } else {
+        item.cancelPendingSeeks()
+        fallback()
+      }
+    }
+    player.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] finished in
+      Task { @MainActor in
+        guard let self, self.ownerSeekID == id else { return }
+        if !finished {
+          self.cancelOwnerSeek()
+          fallback()
+          return
+        }
+        let landed = self.player.currentTime().seconds
+        guard landed.isFinite, abs(landed - target) <= 2,
+              self.player.timeControlStatus != .waitingToPlayAtSpecifiedRate else { return }
+        self.cancelOwnerSeek()
+        self.update(force: true)
+      }
+    }
+  }
+
+  private func cancelOwnerSeek() {
+    ownerSeekID = nil
+    ownerSeekDeadline?.cancel()
+    ownerSeekDeadline = nil
   }
 
   /// Where the data AVPlayer holds ahead of the position ends, in item time.
@@ -626,6 +671,7 @@ final class Player {
   }
 
   private func releaseItem() {
+    cancelOwnerSeek()
     if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
     if let jumpObserver { NotificationCenter.default.removeObserver(jumpObserver) }
     if let failObserver { NotificationCenter.default.removeObserver(failObserver) }

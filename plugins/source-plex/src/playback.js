@@ -200,7 +200,7 @@ function sessionHealth(data, session) {
 
 const streamId = (trackId) => String(trackId ?? "").replace(/^plex:/, "");
 
-export function createPlayback({ plex, cacheDir = null, videoBitrate = DEFAULT_VIDEO_BITRATE_KBPS, ffmpeg = "ffmpeg", logger = console }) {
+export function createPlayback({ plex, cacheDir = null, videoBitrate = DEFAULT_VIDEO_BITRATE_KBPS, burnSubtitles = true, ffmpeg = "ffmpeg", logger = console }) {
   // Embedded subtitles are read with the node's ffmpeg (FFMPEG_PATH).
   const extractEmbedded = (stream, options) => extractEmbeddedPlexSubtitle(stream, { ...options, ffmpeg });
   const subtitleCache = cacheDir ? new PlexSubtitleCache(`${cacheDir}/subtitles`) : null;
@@ -411,12 +411,13 @@ export function createPlayback({ plex, cacheDir = null, videoBitrate = DEFAULT_V
         };
       }
       const partStreams = plexSubtitleStreamsForPart(part);
-      const subtitleDescriptors = await listSubtitles(ratingKey, partStreams);
+      const candidates = await listSubtitles(ratingKey, partStreams);
+      const subtitleDescriptors = burnSubtitles ? candidates : candidates.filter((track) => track.delivery === "external");
       const available = { subtitles: subtitleDescriptors.map(subtitleTrack), audio: tracksFromPart(part).audio };
       const chosen = chooseTracks ? chooseTracks(available) : { subtitles: [], audio: null };
 
       // The player shows one Plex subtitle at a time.
-      const chosenSubtitle = chosen.subtitles[0] ? subtitleDescriptors.find((descriptor) => `plex:${descriptor.id}` === String(chosen.subtitles[0])) : null;
+      let chosenSubtitle = chosen.subtitles[0] ? subtitleDescriptors.find((descriptor) => `plex:${descriptor.id}` === String(chosen.subtitles[0])) : null;
       let burnStreamId = null;
       const delivered = new Map(subtitleDescriptors.map((descriptor) => [String(descriptor.id), descriptor]));
       if (chosenSubtitle?.delivery === "external") {
@@ -430,9 +431,15 @@ export function createPlayback({ plex, cacheDir = null, videoBitrate = DEFAULT_V
           if (!await subtitleCache.getCached(ratingKey, stream, versionInfo)) scheduleExtraction(ratingKey, stream, versionInfo);
         } else {
           const resolved = await resolvePlexSubtitleDelivery(chosenSubtitle, () => subtitleCache.get(ratingKey, stream, loadSubtitleBuffer, versionInfo));
-          if (resolved.fallback) logger.warn?.(`text subtitle conversion failed, burning in: ${resolved.error.message}`);
-          delivered.set(String(stream.id), resolved.subtitle);
-          burnStreamId = resolved.burnSubtitleStreamID;
+          if (resolved.fallback && !burnSubtitles) {
+            logger.warn?.(`text subtitle conversion failed, skipping track: ${resolved.error.message}`);
+            delivered.delete(String(stream.id));
+            chosenSubtitle = null;
+          } else {
+            if (resolved.fallback) logger.warn?.(`text subtitle conversion failed, burning in: ${resolved.error.message}`);
+            delivered.set(String(stream.id), resolved.subtitle);
+            burnStreamId = resolved.burnSubtitleStreamID;
+          }
         }
       } else if (chosenSubtitle) {
         burnStreamId = chosenSubtitle.id;
@@ -458,7 +465,7 @@ export function createPlayback({ plex, cacheDir = null, videoBitrate = DEFAULT_V
       const resumeMs = startTime != null ? Math.max(0, Number(startTime) || 0) * 1000 : Number(meta.viewOffset) || 0;
       const session = `yolo-${randomBytes(8).toString("hex")}`;
       const item = itemFromMetadata(meta);
-      const subtitleTracks = subtitleDescriptors.map((descriptor) => subtitleTrack(delivered.get(String(descriptor.id)), growing.has(String(descriptor.id))));
+      const subtitleTracks = [...delivered.values()].map((descriptor) => subtitleTrack(descriptor, growing.has(String(descriptor.id))));
       const common = {
         title: item.title,
         artwork: item.artwork,

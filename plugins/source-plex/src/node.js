@@ -44,12 +44,15 @@ function readable(path) {
 // `playback()` plays items (playback.js).
 export function createPlexSource(client, playback = () => {
   throw new YoloError("resolve_failed", "Plex playback is not available");
-}) {
+}, { burnSubtitles = true } = {}) {
   return {
     prepare: async (source, context) => playback().prepare(source, context),
     health: async () => client().health(),
     describe: async (source) => client().describe(source.id),
-    tracks: async (source) => client().tracks(source.id),
+    tracks: async (source) => {
+      const tracks = await client().tracks(source.id);
+      return burnSubtitles ? tracks : { ...tracks, subtitles: tracks.subtitles.filter((track) => track.format === "text") };
+    },
     // What agents read (Agent Note 2026-10-07-remote-mcp-server).
     details: async (source) => client().details(source.id),
     // The file beside which metadata plugins read NFOs and pictures, only
@@ -74,6 +77,7 @@ export function createPlexSource(client, playback = () => {
 export default function plexPlugin(yolo, { readToken = tokenFromPlexPreferences } = {}) {
   let plex = null;
   let playback = null;
+  const burnSubtitles = yolo.options.burnSubtitles ?? (yolo.env.PLEX_BURN_SUBTITLES !== "0");
 
   // Reading the token may run `defaults`, so it waits for "start".
   yolo.on("start", () => {
@@ -83,6 +87,7 @@ export default function plexPlugin(yolo, { readToken = tokenFromPlexPreferences 
     playback = createPlayback({
       plex,
       cacheDir: yolo.cacheDir ?? null,
+      burnSubtitles,
       videoBitrate: normalizeVideoBitrate(yolo.options.videoBitrateKbps ?? yolo.env.PLEX_VIDEO_BITRATE_KBPS),
       ffmpeg: String(yolo.options.ffmpeg || yolo.env.FFMPEG_PATH || "ffmpeg"),
       logger: yolo.log,
@@ -98,5 +103,5 @@ export default function plexPlugin(yolo, { readToken = tokenFromPlexPreferences 
     if (!value) throw new YoloError("internal", "The Plex source has not started");
     return value;
   };
-  yolo.registerSource(SOURCE_ID, createPlexSource(() => started(plex), () => started(playback)));
+  yolo.registerSource(SOURCE_ID, createPlexSource(() => started(plex), () => started(playback), { burnSubtitles }));
 }

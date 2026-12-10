@@ -1,6 +1,6 @@
 {
   "name": "@useyolo/source-plex",
-  "version": "0.16.0",
+  "version": "0.17.0",
   "private": true,
   "license": "MIT",
   "type": "module",
@@ -72,6 +72,13 @@
         },
         "env": "PLEX_VIDEO_BITRATE_KBPS",
         "default": 4800
+      },
+      {
+        "key": "burnSubtitles",
+        "type": "boolean",
+        "title": { "en": "Burn subtitles into video", "zh": "把字幕烧录到视频" },
+        "env": "PLEX_BURN_SUBTITLES",
+        "default": true
       }
     ],
     "privacy": {
