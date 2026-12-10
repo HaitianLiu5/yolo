@@ -1,4 +1,4 @@
-import { YoloError } from "@useyolo/plugin-api";
+import { retryAfterMs, YoloError } from "@useyolo/plugin-api";
 
 // The deSEC DNS provider (Agent Note 2026-10-14-dns-provider-plugins): the
 // node's media names, their address records, and their DNS-01 challenges
@@ -44,14 +44,6 @@ const RETRIES = 2;
 const defaultSleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
 /** Retry-After in milliseconds: seconds, or an HTTP date; null when absent or unreadable. */
-export function retryAfterMs(header, now = Date.now()) {
-  if (header == null || header === "") return null;
-  const seconds = Number(header);
-  if (Number.isFinite(seconds) && seconds >= 0) return Math.ceil(seconds * 1000);
-  const date = Date.parse(header);
-  return Number.isFinite(date) ? Math.max(0, date - now) : null;
-}
-
 // deSEC's error bodies: { detail }, { field: [messages] }, or a list of
 // those for a bulk request. One line, without structure.
 function describe(data) {

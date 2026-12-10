@@ -2,7 +2,7 @@ import { formatTimestamp, YoloError } from "@useyolo/core";
 import { silentLogger } from "../log.js";
 import { pickVariant, runFfmpeg } from "./frames.js";
 import { isMasterPlaylist } from "./hls.js";
-import { ffmpegHeaders, httpProxyArgs } from "./transcode.js";
+import { ffmpegInputOptions } from "./transcode.js";
 import { fetchBytesWithRetry, fetchTextWithRetry } from "./upstream.js";
 
 // A stretch of an item's sound for a transcriber (Agent Note
@@ -22,9 +22,6 @@ const SAMPLE_RATE = 16_000;
 const BYTES_PER_SECOND = SAMPLE_RATE * 2;
 const READ_TIMEOUT_US = 15_000_000;
 
-// ffmpeg's options for reading `url`: a timeout, headers, and the egress
-// proxy over HTTP; none for a file on the node's disk.
-const networkOptions = (url, headers, proxy) => (/^https?:\/\//i.test(url) ? ["-rw_timeout", String(READ_TIMEOUT_US), "-headers", ffmpegHeaders(headers || {}), ...httpProxyArgs(proxy?.(url))] : []);
 const MAX_PLAYLIST_BYTES = 4 * 1024 * 1024;
 const MAX_LIVE_SEGMENT_BYTES = 32 * 1024 * 1024;
 const FFMPEG = ["-hide_banner", "-loglevel", "error", "-nostdin"];
@@ -93,7 +90,7 @@ export function createAudioReader({ logger = silentLogger, egress = null } = {})
     async read(input, { start, seconds, timeoutMs }) {
       const deadline = now() + timeoutMs;
       const { url, headers } = await target(input, deadline);
-      const args = [...FFMPEG, ...networkOptions(url, headers, proxyFor),
+      const args = [...FFMPEG, ...ffmpegInputOptions(url, { headers, proxy: proxyFor, readTimeoutUs: READ_TIMEOUT_US }),
         "-ss", start.toFixed(3), "-t", seconds.toFixed(3), "-i", url];
       return wav(args, { seconds, deadline, at: start });
     },

@@ -129,17 +129,18 @@ function resolutionCache({ now, entries = RESOLVED_ENTRIES }) {
   };
 }
 
-// `fetchImpl` and `mirrorProbe` ({ bytes, timeoutMs }) are for the mirror
-// probe (mirrors.js) and the comments (danmaku.js); tests pass fixtures.
+// `fetchImpl` is the node's egress-aware fetch, for the mirror probe
+// (mirrors.js), the comments (danmaku.js), and the sites' own APIs.
 // `cookiesFile` is the cookies file yt-dlp reads, if one is configured.
 // `account` is the node's Tencent sign-in (tencent-account.js), or null.
-export function createYtdlpSource(ytdlp, { subtitles = createSubtitleStore(), logger = console, fetchImpl = globalThis.fetch, mirrorProbe = {}, cookiesFile = null, account = null, now = () => Date.now() } = {}) {
+export function createYtdlpSource(ytdlp, { subtitles = createSubtitleStore(), logger = console, fetchImpl = globalThis.fetch, cookiesFile = null, account = null } = {}) {
+  const now = () => Date.now();
   const pageUrl = (source) => String(source.url || source.id);
   // Tencent Sports games (tencent-sports.js) and what their replay lists say
   // about each replay (its title, length, and picture, which yt-dlp does not
   // read from Tencent Video), by the replay's canonical URL. A game is asked
   // again after a minute, since it starts and ends.
-  const games = memo((mid) => gameReplays(mid, { fetchImpl }), { ttlMs: 60_000, now });
+  const games = memo((mid) => gameReplays(mid, { fetchImpl }), { ttlMs: 60_000 });
   const replays = new Map();
   // Bilibili seasons (bilibili-bangumi.js), by "ss<id>" or "ep<id>".
   const seasons = memo((key) => bangumiSeason(key.startsWith("ss") ? { season: key.slice(2) } : { episode: key.slice(2) }, { fetchImpl }));
@@ -305,7 +306,7 @@ export function createYtdlpSource(ytdlp, { subtitles = createSubtitleStore(), lo
     // CDNs with mirror hosts (Bilibili's): start on the fastest one from
     // here, and give the node the others to hedge and fail over to.
     const formats = info.requested_formats?.length ? info.requested_formats : [info];
-    const probed = await preferFastMirrors(resolved, formats, { fetchImpl, logger, ...mirrorProbe, startTime, duration: info.duration });
+    const probed = await preferFastMirrors(resolved, formats, { fetchImpl, logger, startTime, duration: info.duration });
     const kept = videoFormatId ? info.formats?.find((format) => format.format_id === videoFormatId) : null;
     const lower = kept
       ? { format: kept, audio: formats.find((format) => format.vcodec === "none"), maxVideoKbps: null }

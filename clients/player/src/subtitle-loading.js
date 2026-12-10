@@ -11,16 +11,6 @@ import { t } from "./i18n.js";
 
 const MAX_SUBTITLE_RETRY_WAIT_MS = 2 * 60_000;
 
-// The wait a Retry-After asks for, in milliseconds (seconds or an HTTP
-// date), or null without a usable one.
-export function retryAfterMs(value, now = Date.now()) {
-  const text = String(value ?? "").trim();
-  if (!text) return null;
-  if (/^\d+$/.test(text)) return Number(text) * 1000;
-  const at = Date.parse(text);
-  return Number.isFinite(at) ? Math.max(0, at - now) : null;
-}
-
 // `load(track)` is true once the track loaded, null when it was superseded
 // (another stream or selection), else `{ retryAfterMs }` (a number, or null
 // for a failure not worth asking again). `wait(ms)` sleeps; `current()` says

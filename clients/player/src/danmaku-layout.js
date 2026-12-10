@@ -1,3 +1,4 @@
+import { firstAtOrAfter } from "@useyolo/core";
 import { lanePx } from "./danmaku-paint.js";
 
 // Where each danmaku comment is at a moment of the item
@@ -135,17 +136,6 @@ const keptAtLowDensity = (comment) => hashOf(comment, 0) % 3 === 0;
 
 // From 0.5 to 1.5, the same for a comment every time.
 const variation = (comment) => 0.5 + (hashOf(comment, 0x5bd1e995) % 1024) / 1024;
-
-function firstAtOrAfter(comments, time) {
-  let low = 0;
-  let high = comments.length;
-  while (low < high) {
-    const middle = (low + high) >> 1;
-    if (comments[middle].t < time) low = middle + 1;
-    else high = middle;
-  }
-  return low;
-}
 
 // The times in [range.low, range.high] where p + q·τ < 0, narrowed in place.
 function whereNegative(range, p, q) {

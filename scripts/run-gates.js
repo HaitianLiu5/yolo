@@ -33,6 +33,7 @@ export const MODES = {
     { id: "ui-strings", label: "player and page strings", script: "verify-ui-strings.js" },
     { id: "served-pages", label: "served pages", script: "verify-served-pages.js" },
     { id: "repository", label: "versions, catalog, and skills", script: "verify-repository.js" },
+    { id: "architecture", label: "architecture", script: "verify-architecture.js" },
   ],
 };
 

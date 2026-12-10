@@ -73,3 +73,15 @@ export function danmakuSettingsPatch(value) {
 export function normalizeDanmakuSettings(value, defaults = DANMAKU_DEFAULTS) {
   return { ...defaults, ...danmakuSettingsPatch(value) };
 }
+
+/** The index of the first comment at or after `time` in comments sorted by `t`. */
+export function firstAtOrAfter(comments, time) {
+  let low = 0;
+  let high = comments.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (comments[middle].t < time) low = middle + 1;
+    else high = middle;
+  }
+  return low;
+}

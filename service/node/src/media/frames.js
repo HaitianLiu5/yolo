@@ -5,7 +5,7 @@ import { silentLogger } from "../log.js";
 import { fmp4Segments, isMasterPlaylist } from "./hls.js";
 import { normalizeInput } from "./input.js";
 import { composeStoryboard, storyboardLayout } from "./storyboard-image.js";
-import { ffmpegHeaders, httpProxyArgs } from "./transcode.js";
+import { ffmpegInputOptions } from "./transcode.js";
 import { fetchBytesWithRetry, fetchTextWithRetry } from "./upstream.js";
 
 // Pictures of a video for agents (Agent Note 2026-10-13-video-frames): one
@@ -75,9 +75,6 @@ const PREVIEW_TARGET_KEEP_MS = 60_000;
 // ffmpeg gives up on an upstream read that stalls this long (microseconds).
 const READ_TIMEOUT_US = 8_000_000;
 
-// ffmpeg's options for reading `url`: a timeout, headers, and the egress
-// proxy over HTTP; none for a file on the node's disk.
-const networkOptions = (url, headers, proxy) => (/^https?:\/\//i.test(url) ? ["-rw_timeout", String(READ_TIMEOUT_US), "-headers", ffmpegHeaders(headers || {}), ...httpProxyArgs(proxy?.(url))] : []);
 // mjpeg quality scale: 3 looks right; the second only when the first is too large.
 const QUALITIES = [3, 9];
 const MAX_PLAYLIST_BYTES = 4 * 1024 * 1024;
@@ -453,7 +450,7 @@ export function createFrames({
         logger.debug?.({ err: error.message }, "The segment gave no frame; reading the stream");
       }
     }
-    const args = [...FFMPEG, ...networkOptions(url, headers, proxyFor), ...(keyframes ? ["-skip_frame", "nokey", "-noaccurate_seek"] : []), "-ss", at.toFixed(3), "-i", url];
+    const args = [...FFMPEG, ...ffmpegInputOptions(url, { headers, proxy: proxyFor, readTimeoutUs: READ_TIMEOUT_US }), ...(keyframes ? ["-skip_frame", "nokey", "-noaccurate_seek"] : []), "-ss", at.toFixed(3), "-i", url];
     return { result: await decode(args, null), input: item.input.type };
   }
 

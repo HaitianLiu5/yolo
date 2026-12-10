@@ -34,14 +34,13 @@ function authorizationFailure(t, error) {
   throw error;
 }
 
-// `nodeClient` is swappable for tests; the node checks owner pairing codes.
-// `servicesFor(env, userId)` is the service layer, which applies an allowed
+// The node checks owner pairing codes. `servicesFor(env, userId)` is the service layer, which applies an allowed
 // plugin request.
-export function createAuthApp({ nodeClient = createNodeClient, servicesFor = null } = {}) {
+export function createAuthApp({ servicesFor = null } = {}) {
   const app = new Hono();
   const kv = (c) => c.env.OAUTH_KV;
   const db = (c) => c.env.DB;
-  const node = (c) => nodeClient(c.env);
+  const node = (c) => createNodeClient(c.env);
 
   app.onError((error, c) => {
     const yolo = toYoloError(error);

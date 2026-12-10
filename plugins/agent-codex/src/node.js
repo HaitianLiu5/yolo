@@ -1,7 +1,8 @@
 import { execFile, spawn } from "node:child_process";
 import { mkdir } from "node:fs/promises";
-import { YoloError } from "@useyolo/plugin-api";
-import { childEnv, cliArgs, findCommand, readLine, requestInput, SERVER_NAME, serverConfig } from "./cli.js";
+import { agentRequestText, YoloError } from "@useyolo/plugin-api";
+import { findCommand, signalAll, usualPlaces } from "@useyolo/plugin-api/node";
+import { agentEnv, cliArgs, readLine, SERVER_NAME, serverConfig } from "./cli.js";
 
 // Official agent plugin (Agent Note 2026-10-18-agent-from-the-screen): a
 // screen's request goes to the Codex CLI the owner already runs and signed in
@@ -38,21 +39,12 @@ const STATUS_TIMEOUT_MS = 5_000;
 
 const GROUPS = process.platform !== "win32";
 
-function signalAll(child, signal) {
-  try {
-    if (GROUPS && child.pid) process.kill(-child.pid, signal);
-    else child.kill(signal);
-  } catch {
-    child.kill(signal);
-  }
-}
-
 // Whether Codex has a sign-in: `codex login status` exits 0 with one and 1
 // without, and any other end of it is null. It reads only local state, so true
 // means a login is there, not that it still works.
 function readSignedIn(path, env) {
   return new Promise((resolve) => {
-    const child = execFile(path, ["login", "status"], { env: childEnv(env), timeout: STATUS_TIMEOUT_MS }, (error) => resolve(!error ? true : error.code === 1 ? false : null));
+    const child = execFile(path, ["login", "status"], { env: agentEnv(env), timeout: STATUS_TIMEOUT_MS }, (error) => resolve(!error ? true : error.code === 1 ? false : null));
     child.stdin?.end();
   });
 }
@@ -71,7 +63,7 @@ export function createCodexAgent({
   now = () => Date.now(),
 } = {}) {
   let resolved;
-  const binary = () => (resolved ??= findCommand(command, { env }));
+  const binary = () => (resolved ??= findCommand(command, { env, elsewhere: command === "codex" ? usualPlaces("codex", env.HOME || undefined) : [] }));
   // { session, at } of each screen's last request that finished.
   const memories = new Map();
   const notConnected = (why) => new YoloError("resolve_failed", `Codex on the media node's machine ${why}; connect Yolo to it with the yolo-connect-agent skill`);
@@ -124,7 +116,7 @@ export function createCodexAgent({
       }
       const child = spawn(path, cliArgs({ server, mcp, device: request.device, language: request.language, model, resume }), {
         cwd: cwd ?? undefined,
-        env: childEnv(env),
+        env: agentEnv(env),
         stdio: ["pipe", "pipe", "pipe"],
         // Its own process group, so stopping it also stops whatever a
         // wrapper script started.
@@ -204,7 +196,7 @@ export function createCodexAgent({
         reject(new YoloError("internal", `Codex failed: ${detail}`, { retryable: true, details: { session, resumed: Boolean(resume), acted, missing: Boolean(resume) && MISSING_SESSION.test(detail) } }));
       });
       child.stdin.on("error", () => {});
-      child.stdin.end(requestInput(request, { resumed: Boolean(resume) }));
+      child.stdin.end(agentRequestText(request, { resumed: Boolean(resume) }));
     });
   }
 
