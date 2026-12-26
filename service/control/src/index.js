@@ -9,7 +9,7 @@ import { hubClient } from "./hub/hub.js";
 import { createImageLinks, IMAGE_LINK_PATH, serveImageLink } from "./image-links.js";
 import { handleMcpRequest } from "./mcp/handler.js";
 import { SCOPES } from "./mcp/tools.js";
-import { relayMedia } from "./media.js";
+import { relayMedia, relaySpeed } from "./media.js";
 import { serveShareLink, SHARE_API_PATH } from "./share-links.js";
 import { maintainMediaNames, ownerChecks } from "./edge/maintain.js";
 import { frameLimiter, guardMedia, limitPublicRequest } from "./rate-limit.js";
@@ -93,6 +93,7 @@ const mcpApi = {
 };
 
 const v1App = createV1App({
+  measureRelay: relaySpeed,
   getContext: (c) => {
     const { props, auth } = c.executionCtx;
     return {

@@ -56,6 +56,15 @@ function speedBody(bytes) {
   });
 }
 
+/** Bytes to time a path with: `asked`, or SPEED_BYTES for none or more. */
+export function speedResponse(asked) {
+  const wanted = Math.floor(Number(asked));
+  const bytes = wanted > 0 ? Math.min(wanted, SPEED_BYTES) : SPEED_BYTES;
+  return new Response(speedBody(bytes), {
+    headers: { "content-type": "application/octet-stream", "content-length": String(bytes), "cache-control": "no-store" },
+  });
+}
+
 export function originOf(value) {
   try {
     const url = new URL(String(value));
@@ -160,13 +169,7 @@ export function createEdgeApp({ path, config, media, speed = false, refusePeer =
     : json(200, { ok: true, name: config().name, path })));
   if (speed) {
     app.options("/edge/speed", preflight);
-    app.get("/edge/speed", (c) => {
-      const asked = Math.floor(Number(c.req.query("bytes")));
-      const bytes = asked > 0 ? Math.min(asked, SPEED_BYTES) : SPEED_BYTES;
-      return new Response(speedBody(bytes), {
-        headers: { "content-type": "application/octet-stream", "content-length": String(bytes), "cache-control": "no-store" },
-      });
-    });
+    app.get("/edge/speed", (c) => speedResponse(c.req.query("bytes")));
   }
   app.all("/m/*", (c) => (c.req.method === "OPTIONS" ? preflight() : media.handle(c.req.raw)));
   app.notFound(() => refuse(404, new YoloError("not_found", "No such endpoint on this listener")));

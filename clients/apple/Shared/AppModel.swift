@@ -44,6 +44,8 @@ final class AppModel {
   private var probing = false
   private var probeAgain: (media: MediaInfo, announce: Bool)?
   private var probeRounds = 0
+  @ObservationIgnored private var pathSpeeds = PathSpeeds()
+  @ObservationIgnored private var speedCheck: Task<Void, Never>?
   /// The long LAN probe of a round before the LAN was ever reached. It runs
   /// apart, so a `media` message meanwhile is not held behind it, and a
   /// newer round discards what it finds.
@@ -629,9 +631,18 @@ final class AppModel {
 
   private func noteText(lines: Int?, original: Bool) -> String? {
     guard let lines else { return nil }
+    let viaRelay = pathSpeeds.relayFaster && player.current?.stream.network == MediaPath.relay.rawValue
+    let path = viaRelay ? t("Playing through the relay, which is faster than Tailscale right now.") : nil
+    let notes = [path, pictureNote(lines: lines, original: original)].compactMap { $0 }
+    return notes.isEmpty ? nil : notes.joined(separator: " ")
+  }
+
+  private func pictureNote(lines: Int, original: Bool) -> String? {
     // To a tenth of a Mbps, so the note does not change every second.
     let carried = lastSample.flatMap { $0.sampleCount >= 2 && $0.throughputKbps > 0 ? Self.rate(max(100, Int($0.throughputKbps / 100) * 100)) : nil }
     if quality.heldBelow, !original {
+      // A connection that has become fast enough is on its way back up.
+      if let sample = lastSample, sample.sampleCount >= 2, sample.throughputKbps >= Double((chosenQuality ?? nil) ?? 9000) * 1.6 { return nil }
       return carried.map { t("The connection is too slow for this quality, at about \($0).") } ?? t("The connection is too slow for this quality.")
     }
     if chosenQuality != nil, let carried, let sample = lastSample,
@@ -1093,21 +1104,23 @@ final class AppModel {
     let round = probeRounds
     firstReach?.cancel()
     let prober = MediaPathProber(server: paired.address)
-    let choice = await prober.choose(media, measure: announce && !player.isPlaying)
+    let choice = pathSpeeds.applied(to: await prober.choose(media), media: media)
     let changed = choice.path != mediaPath?.path
     mediaPath = choice
     if changed || announce {
       await connection.send("network", choice.networkFields(reason: "probe", quality: chosenQuality))
     }
     if choice.probes[.lan] == .ok { lanReached = true }
+    measurePaths(prober, media: media, on: connection)
     guard media.lan != nil, choice.probes[.lan] != .ok, !lanReached else {
       scheduleReprobe(after: choice, media: media, on: connection)
       return
     }
     // Plays take the quick round's path meanwhile.
     firstReach = Task { [weak self] in
-      let long = await prober.choose(media, lanTimeout: 60)
+      let answer = await prober.choose(media, lanTimeout: 60)
       guard let self, !Task.isCancelled, round == self.probeRounds else { return }
+      let long = self.pathSpeeds.applied(to: answer, media: media)
       if long.probes[.lan] == .ok { self.lanReached = true }
       if long.path != self.mediaPath?.path {
         self.mediaPath = long
@@ -1115,6 +1128,41 @@ final class AppModel {
       }
       self.scheduleReprobe(after: long, media: media, on: connection)
     }
+  }
+
+  /// Times the tailnet the round chose, and the relay where the tailnet is
+  /// slow, and tells Yolo what it found. Not while a stream plays, which it
+  /// would take from; a slow tailnet is timed again every ten minutes.
+  private func measurePaths(_ prober: MediaPathProber, media: MediaInfo, on connection: RealtimeConnection) {
+    speedCheck?.cancel()
+    guard let listener = media.tailnet, let choice = mediaPath, choice.probes[.tailnet] == .ok,
+          choice.path == .tailnet || (choice.path == .relay && pathSpeeds.relayFaster) else { return }
+    speedCheck = Task { [weak self] in
+      while !Task.isCancelled {
+        guard let self, let credential = self.paired?.credential else { return }
+        if !self.player.isPlaying, self.pathSpeeds.isDue(listener.origin) {
+          await self.timePaths(prober, listener: listener, media: media, credential: credential, on: connection)
+        }
+        guard !Task.isCancelled, self.pathSpeeds.slow, media.relay else { return }
+        try? await Task.sleep(for: .seconds(60))
+      }
+    }
+  }
+
+  private func timePaths(_ prober: MediaPathProber, listener: MediaListener, media: MediaInfo, credential: DeviceCredential, on connection: RealtimeConnection) async {
+    guard let tailnet = await prober.speed(of: listener), !Task.isCancelled, !player.isPlaying else { return }
+    if pathSpeeds.measured(tailnet: tailnet, origin: listener.origin), media.relay {
+      let relay = await prober.relaySpeed(credential: credential)
+      if player.isPlaying || Task.isCancelled {
+        pathSpeeds.interrupted()
+      } else if let relay {
+        pathSpeeds.measured(relay: relay)
+      }
+    }
+    guard !Task.isCancelled, let choice = mediaPath, choice.probes[.tailnet] == .ok, choice.path == .tailnet || choice.path == .relay else { return }
+    let next = pathSpeeds.applied(to: MediaPathChoice(path: .tailnet, probes: choice.probes, hairpin: choice.hairpin), media: media)
+    mediaPath = next
+    await connection.send("network", next.networkFields(reason: "speed", quality: chosenQuality))
   }
 
   /// 30 seconds, a minute, two, then every five while the LAN does not
@@ -1168,7 +1216,10 @@ final class AppModel {
       return
     }
     let on = media.path(ofOrigin: load.stream.origin)
-    guard let next = choice.below(on, relay: media.relay) else {
+    // A relay taken for its speed has the tailnet under it.
+    let viaFasterRelay = on == .relay && pathSpeeds.relayFaster && choice.probes[.tailnet] == .ok
+    if viaFasterRelay { pathSpeeds.relayFailed() }
+    guard let next = viaFasterRelay ? .tailnet : choice.below(on, relay: media.relay) else {
       player.reportError(load, message: message)
       return
     }
@@ -1260,6 +1311,7 @@ final class AppModel {
     Task { await connection?.stop() }
     store.clear()
     reprobe?.cancel()
+    speedCheck?.cancel()
     reprobe = nil
     media = nil
     paired = nil

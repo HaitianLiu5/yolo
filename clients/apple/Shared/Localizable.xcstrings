@@ -2718,6 +2718,16 @@
         }
       }
     },
+    "Playing through the relay, which is faster than Tailscale right now." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在走中转，它现在比 Tailscale 快。"
+          }
+        }
+      }
+    },
     "The relay limits quality." : {
       "localizations" : {
         "zh-Hans" : {

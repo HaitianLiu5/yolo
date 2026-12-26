@@ -288,6 +288,8 @@ export default {
   "The source or this screen allows no more.": "片源或这块屏幕最高只到这个画质。",
   "This video came through the relay, which limits quality. Choose again to switch.": "这部片走的是中转，画质受限。再选一次即可切换线路。",
   "The relay limits quality.": "中转会限制画质。",
+  "Playing through the relay, which is faster than Tailscale right now.": "正在走中转，它现在比 Tailscale 快。",
+  "Faster than Tailscale right now": "现在比 Tailscale 快",
   "The relay limits quality. Check Media path in Settings.": "中转会限制画质。请到设置的“媒体线路”点“检查”。",
   "Could not change the quality: {message}": "无法更改画质：{message}",
   "More": "更多",

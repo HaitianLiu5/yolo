@@ -29,6 +29,11 @@ import { readStored, writeStored } from "./stored.js";
 //   a source transcodes comes no faster than it is made, so playing says
 //   little about the path. The Hub starts streams there
 //   (Agent Note 2026-10-11-adaptive-quality).
+//   Where it carries less than a 720p stream needs, as it can far from home,
+//   the relay is timed too, by the way its media goes, and carries the
+//   streams while it measures RELAY_GAIN times faster. The tailnet has them
+//   back once it is no slower: both are timed again every ten minutes while
+//   nothing plays, and a stream that plays keeps its path.
 // - `wan` resolves to a public address: no permission and no switch.
 //   Without a domain it is the home's public address itself, and a screen
 //   at home reaches it only where the router loops back to its own address
@@ -80,7 +85,17 @@ const SPEED_SKIP_BYTES = 512 * 1024;
 const SPEED_TIMED_MS = 600;
 const SPEED_MAX_MS = 4_000;
 const SPEED_KEPT_MS = 10 * 60_000;
-// The path each network's last complete round took: { [network]: { path, at } }.
+// A tailnet at least this fast is never compared with the relay, whose
+// ceiling is 720p; how much faster the relay must be to take over, so that
+// two paths about as fast do not take turns; how long the answer holds for a
+// page opened later on the same network; and when a comparison that a stream
+// cut short is tried again.
+const TAILNET_ENOUGH_KBPS = 4_000;
+const RELAY_GAIN = 1.5;
+const RELAY_FASTER_KEPT_MS = 24 * 60 * 60_000;
+const SPEED_RETRY_MS = 60_000;
+// The path each network's last complete round took, `faster` for a relay
+// taken in place of a slower tailnet: { [network]: { path, at, faster? } }.
 const LAST_PATHS_KEY = "yolo.paths.last";
 const LAST_PATHS_KEPT = 8;
 
@@ -115,12 +130,12 @@ export function probeFailure(error, { path = "lan", permission, notAfter, now })
 }
 
 /**
- * What a path carries, in kbps, from the bytes of its `/edge/speed`, or null
+ * What a path carries, in kbps, from the bytes `url` sends, or null
  * when it did not say: an older node has no such answer, or `stopped()` cut
  * it short. A connection that never got through the bytes it skips is slow:
  * its second half is the answer.
  */
-export async function measureSpeed(origin, { fetchImpl, now, stopped = () => false }) {
+export async function measureSpeed(url, { fetchImpl, now, stopped = () => false, init = { credentials: "omit", mode: "cors" } }) {
   const stop = new AbortController();
   const timer = setTimeout(() => stop.abort(), SPEED_MAX_MS);
   const startedAt = now();
@@ -130,7 +145,7 @@ export async function measureSpeed(origin, { fetchImpl, now, stopped = () => fal
   let timed = 0;
   let late = 0;
   try {
-    const response = await fetchImpl(`${origin}/edge/speed`, { cache: "no-store", credentials: "omit", mode: "cors", signal: stop.signal });
+    const response = await fetchImpl(url, { ...init, cache: "no-store", signal: stop.signal });
     if (!response.ok || !response.body) return null;
     const reader = response.body.getReader();
     for (;;) {
@@ -166,6 +181,8 @@ export async function measureSpeed(origin, { fetchImpl, now, stopped = () => fal
  * @param {(type: string, fields: object) => void} [options.record]  device telemetry
  * @param {() => void} [options.onChange]  the path or a probe changed
  * @param {() => boolean} [options.playing]  whether a stream plays here now
+ * @param {() => { url: string, headers: object } | null} [options.relayTest]
+ *   the bytes to time the relay with, or null for a page that cannot ask
  * @param {() => string | number} [options.quality]  the owner's quality here: "auto", "highest", or kbps
  * @param {() => boolean} [options.lanByDefault]  whether the home network is
  *   on for a screen whose owner never chose (false in the car)
@@ -175,6 +192,7 @@ export function createMediaPaths({
   record = () => {},
   onChange = () => {},
   playing = () => false,
+  relayTest = () => null,
   quality = () => "auto",
   lanByDefault = () => true,
   win = globalThis,
@@ -207,6 +225,11 @@ export function createMediaPaths({
   // measurement on its way.
   let speed = null;
   let measuring = null;
+  // The relay's, { kbps, at }, and whether it carries this network's streams
+  // in place of a slower tailnet.
+  let relaySpeed = null;
+  let relayFaster = false;
+  let speedTimer = null;
 
   const emit = (type, fields) => {
     try {
@@ -221,13 +244,16 @@ export function createMediaPaths({
 
   const outcomes = () => Object.fromEntries(Object.entries(probes).filter(([path, probe]) => probe && listeners[path]).map(([path, probe]) => [path, failed.has(path) ? "failed" : probe.outcome]));
 
+  // What the path in use measured to carry, in kbps, or null.
+  const carried = () => (current === "tailnet" ? speed?.kbps : current === "relay" && relayFaster ? relaySpeed?.kbps : null) ?? null;
+
   // Tell the Hub when the path changes, and once per welcome, which may
   // follow a reconnect that the Hub saw with an older answer.
   function report(reason) {
     const hairpin = listeners.wan?.home ? probes.wan?.hairpin ?? null : null;
     send({
       type: "network", path: current, reason, probes: outcomes(), quality: quality(),
-      ...(hairpin ? { hairpin } : {}), ...(current === "tailnet" && speed ? { kbps: speed.kbps } : {}),
+      ...(hairpin ? { hairpin } : {}), ...(carried() ? { kbps: carried() } : {}),
     });
   }
 
@@ -321,11 +347,50 @@ export function createMediaPaths({
   }
 
   async function timeTailnet(origin) {
-    const kbps = await measureSpeed(origin, { fetchImpl, now, stopped: playing });
+    const kbps = await measureSpeed(`${origin}/edge/speed`, { fetchImpl, now, stopped: playing });
     if (listeners.tailnet?.origin !== origin) return false;
     speed = kbps ? { origin, kbps, at: now() } : null;
     if (kbps) emit("media_speed", { path: "tailnet", kbps });
+    if (kbps && relay) await compareRelay();
     return Boolean(kbps);
+  }
+
+  // Whether the relay carries more than the tailnet just measured.
+  async function compareRelay() {
+    if (speed.kbps >= TAILNET_ENOUGH_KBPS) {
+      relayFaster = false;
+      return;
+    }
+    // A relay that failed lately is not asked again so soon.
+    if (relaySpeed?.kbps === 0 && now() - relaySpeed.at < SPEED_KEPT_MS) return;
+    const test = relayTest();
+    const kbps = test ? await measureSpeed(test.url, { fetchImpl, now, stopped: playing, init: { headers: test.headers } }) : null;
+    // No answer changes nothing: an older Yolo, or a stream that started,
+    // after which both are timed anew (watchSpeed()).
+    if (!kbps) {
+      if (playing()) speed = { ...speed, at: 0 };
+      return;
+    }
+    relaySpeed = { kbps, at: now() };
+    emit("media_speed", { path: "relay", kbps });
+    relayFaster = kbps > speed.kbps * (relayFaster ? 1 : RELAY_GAIN);
+  }
+
+  // The tailnet, or the relay while that is the faster.
+  const tailnetOrFaster = () => (relayFaster && relay ? "relay" : "tailnet");
+
+  // Times a slow tailnet again later, when nothing plays and somebody looks.
+  function watchSpeed() {
+    clearTimer(speedTimer);
+    speedTimer = null;
+    const slow = relayFaster || !speed || speed.kbps < TAILNET_ENOUGH_KBPS;
+    if (!listeners.tailnet || probes.tailnet?.outcome !== "ok" || !slow || !relay || !["tailnet", "relay"].includes(current)) return;
+    const wait = speed ? Math.max(SPEED_RETRY_MS, speed.at + SPEED_KEPT_MS - now()) : SPEED_RETRY_MS;
+    speedTimer = setTimer(() => {
+      speedTimer = null;
+      if (playing() || win.document?.hidden) watchSpeed();
+      else void probe("speed");
+    }, wait);
   }
 
   // This screen's network, as far as a page can tell: the listeners it was
@@ -342,7 +407,7 @@ export function createMediaPaths({
   }
 
   function remember(path) {
-    const kept = Object.entries({ ...lastPaths(), [networkKey()]: { path: path ?? "none", at: now() } })
+    const kept = Object.entries({ ...lastPaths(), [networkKey()]: { path: path ?? "none", at: now(), ...(path === "relay" && relayFaster ? { faster: true } : {}) } })
       .sort(([, a], [, b]) => (b?.at ?? 0) - (a?.at ?? 0))
       .slice(0, LAST_PATHS_KEPT);
     writeStored(LAST_PATHS_KEY, JSON.stringify(Object.fromEntries(kept)));
@@ -372,8 +437,9 @@ export function createMediaPaths({
         break;
       }
     }
+    if (chosen !== "tailnet") relayFaster = false;
+    else if (state.relayFaster) relayFaster = true;
     if (!chosen && relay) chosen = "relay";
-    if (Object.values(started).some(Boolean)) remember(chosen);
     // Not while a stream plays: the measurement would take from it.
     // Far from home it takes longer than a play should wait, and the Hub
     // hears the answer when it comes.
@@ -387,12 +453,19 @@ export function createMediaPaths({
       clearTimer(timer);
       if (measured === null) {
         void learned.then((late) => {
-          if (late && current === "tailnet") settle("tailnet", "speed", { announce: true });
+          if (late && ["tailnet", "relay"].includes(current) && probes.tailnet?.outcome === "ok" && !failed.size) {
+            settle(tailnetOrFaster(), "speed", { announce: true });
+            remember(current);
+          }
+          watchSpeed();
         });
       }
     }
+    if (chosen === "tailnet") chosen = tailnetOrFaster();
+    if (Object.values(started).some(Boolean)) remember(chosen);
     if (pending === state) pending = null;
     settle(chosen, "probe", { announce: trigger === "welcome" || measured === true });
+    if (measured !== null) watchSpeed();
     // The rest finish for telemetry and the settings sheet.
     void Promise.allSettled(Object.values(started).filter(Boolean)).then(() => onChange());
   }
@@ -429,7 +502,8 @@ export function createMediaPaths({
 
   function probe(trigger, { owner = false } = {}) {
     if (!round) {
-      const state = { known: lastPaths()[networkKey()]?.path ?? null, answered: {} };
+      const last = lastPaths()[networkKey()];
+      const state = { known: last?.path ?? null, relayFaster: last?.faster === true && now() - last.at < RELAY_FASTER_KEPT_MS, answered: {} };
       pending = state;
       round = runRound(trigger, { owner }, state).finally(() => {
         round = null;
@@ -442,6 +516,8 @@ export function createMediaPaths({
 
   // The path below `path` that the last probes found working.
   function below(path) {
+    // A relay taken for its speed has the tailnet under it.
+    if (path === "relay") return relayFaster && probes.tailnet?.outcome === "ok" && !failed.has("tailnet") ? "tailnet" : null;
     for (const next of PATH_ORDER.slice(PATH_ORDER.indexOf(path) + 1)) {
       if (next === "relay") return relay ? "relay" : null;
       if (listeners[next] && probes[next]?.outcome === "ok" && !failed.has(next)) return next;
@@ -509,6 +585,11 @@ export function createMediaPaths({
     failed(error, { position = null, path = current } = {}) {
       if (path !== "relay") failed.add(path);
       const next = below(path);
+      if (path === "relay" && relayFaster) {
+        relayFaster = false;
+        relaySpeed = { kbps: 0, at: now() };
+        remember("tailnet");
+      }
       emit("media_path_fallback", { from: path, to: next, code: error?.code || null, message: String(error?.message || error || "").slice(0, 200), position });
       settle(next, "media_error");
       clearTimer(retryTimer);
@@ -528,6 +609,8 @@ export function createMediaPaths({
       relayMode,
       network: current,
       permission: lastPermission,
+      // The relay in place of a slower tailnet: both, in kbps, or null.
+      faster: current === "relay" && relayFaster ? { relay: relaySpeed?.kbps ?? null, tailnet: speed?.kbps ?? null } : null,
       last: probes.lan,
       probes: { ...probes },
       domain,

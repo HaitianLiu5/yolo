@@ -1062,7 +1062,7 @@ export class HubCore {
     }
     const kept = ((await this.storage.get(`${RATES_KEY}${device.id}`)) ?? {})[path];
     const network = await this.storage.get(`${NETWORK_KEY}${device.id}`);
-    const measured = path === "tailnet" && network?.path === path && network.kbps ? videoCap(Math.max(MEASURED_MIN_KBPS, network.kbps / MEASURED_HEADROOM)) : undefined;
+    const measured = network?.path === path && network.kbps ? videoCap(Math.max(MEASURED_MIN_KBPS, network.kbps / MEASURED_HEADROOM)) : undefined;
     const outranked = kept && measured !== undefined && this.now() - (kept.at ?? 0) > RATE_OUTRANKS_MS;
     // The owner's own quality is what every stream asks for, whoever starts
     // it, but not more than the path carried lately: that would only stall.
@@ -1097,7 +1097,7 @@ export class HubCore {
     const saved = await this.storage.get(key);
     if (network !== undefined && requester === device.id) {
       const path = mediaPath(network) ?? "none";
-      await this.storage.put(key, { ...saved, path, at: this.now() });
+      await this.storage.put(key, { ...saved, path, kbps: saved?.path === path ? saved.kbps ?? null : null, at: this.now() });
       return { path, probes: saved?.probes ?? {} };
     }
     return { path: saved?.path ?? "relay", probes: saved?.probes ?? {} };
@@ -1602,9 +1602,11 @@ export class HubCore {
           const before = await this.storage.get(`${CHOICE_KEY}${deviceId}`);
           if (!before || before.kbps !== cap) await this.storage.put(`${CHOICE_KEY}${deviceId}`, { kbps: cap, at: this.now() });
         } else if (message.quality === "auto") await this.storage.delete(`${CHOICE_KEY}${deviceId}`);
-        // What the screen measured the tailnet to carry, now or before.
+        // What the screen measured its path to carry, now or before: the
+        // tailnet, or the relay it found faster.
         const saved = await this.storage.get(`${NETWORK_KEY}${deviceId}`);
-        const kbps = path !== "tailnet" ? null : Number(message.kbps) > 0 ? Math.floor(Number(message.kbps)) : saved?.kbps ?? null;
+        const kbps = !["tailnet", "relay"].includes(path) ? null
+          : Number(message.kbps) > 0 ? Math.floor(Number(message.kbps)) : saved?.path === path ? saved.kbps ?? null : null;
         await this.storage.put(`${NETWORK_KEY}${deviceId}`, { path, probes, hairpin, kbps, at: this.now() });
         this.log("network", { deviceId, path, probes, hairpin, kbps, reason: typeof message.reason === "string" ? message.reason.slice(0, 64) : null });
         return;

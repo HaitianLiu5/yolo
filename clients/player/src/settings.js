@@ -335,9 +335,9 @@ export function createSettings({ dialog, mode, displayScale, paths = null, onFor
   // permission prompt.
   function pathRow() {
     const status = paths.status();
-    const tryHome = status.domain && status.enabled && !["lan", "tailnet"].includes(status.network);
+    const tryHome = status.domain && status.enabled && !["lan", "tailnet"].includes(status.network) && !status.faster;
     const host = status.origin ? new URL(status.origin).hostname : null;
-    const why = !tryHome ? null : host ? lanOutcomeText(status.last, host) : t("Yolo has no home network address for the node yet");
+    const why = status.faster ? t("Faster than Tailscale right now") : !tryHome ? null : host ? lanOutcomeText(status.last, host) : t("Yolo has no home network address for the node yet");
     return h("div", { class: "row", id: "settings-path" },
       h("div", { class: "row-text" },
         h("p", { class: "row-title", id: "settings-path-title" }, t("Media path")),
