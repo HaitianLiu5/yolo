@@ -81,11 +81,13 @@ Hub 仍然是每个 owner 一个 Durable Object（[`hub-core.js`](../../../../se
 
 <a id="continue-here"></a>
 
-"从其他屏幕继续"是每块能播放的屏首页的第一行（[`browse.js`](../../../../clients/player/src/browse.js)）：最多三个其他屏的会话，每个显示屏名、条目的图片和标题、位置，以及多久之前（[`store.js`](../../../../clients/player/src/store.js) 的 `continueCandidates()`）。它列出属于 owner 档案和这块屏自己默认档案的、有条目且没看完的会话，按最近排序，也包括离线的屏：停好的车的会话就在这里，位置是它最后一次 report 的位置。这块屏自己的会话被别处接手时，接手的那块屏的会话排在最前，标着"已在……上继续"。
+播放器的首页只有一行 **Continue Watching**（继续观看），列出这个档案最近在任何屏幕上看过的条目，最近看的排最前（[`store.js`](../../../../clients/player/src/store.js) 的 `continueWatching()`，由 [`browse.js`](../../../../clients/player/src/browse.js) 绘制）。条目停在或正在另一块屏幕上播放时，卡片写出那块屏幕的名字，点一下就在这里接手那个会话；其他卡片从历史续播。它提供的会话（`continueCandidates()`）属于 owner 档案和这块屏自己的默认档案，有条目且没看完，也包括离线的屏：停好的车的会话就在这里，位置是它最后一次 report 的位置。正在播放的排最前，其余按观看时间排。不能播放的遥控器只显示历史。
 
-一个条目只有一张卡片。带 `handedTo` 的会话不列出：接手它的那块屏现在拥有这个条目，再接手旧会话会从旧位置重新开始，而那块屏还在继续播放。同一档案在同一条目上的多个会话，只列出最新的一个。"继续看"不显示上面那一行已经提供的条目（[`store.js`](../../../../clients/player/src/store.js) 的 `offeredSources()`，[`Sessions.swift`](../../../../clients/apple/YoloKit/Sources/YoloKit/Sessions.swift) 的 `notOffered()`），除非那个会话属于另一个档案，它的进度不算这个档案的。直播条目的卡片只在会话使用中才写"直播"：离开一段时间的直播可能已经结束了（[赛事片库](../feature/2026-11-06-event-libraries.zh.md)）。
+一个条目只有一张卡片。带 `handedTo` 的会话不提供：接手它的那块屏现在拥有这个条目，再接手旧会话会从旧位置重新开始，而那块屏还在继续播放。同一档案在同一条目上的多个会话，只提供最新的一个。一条历史在两种情况下带上会话：那块屏是最后播放这个条目的屏（记录的 `deviceId`），或者它正在播放；否则历史里的位置更新，卡片从历史续播。这个档案的会话如果没有对应的历史记录，只在播放时显示，所以从历史里移除的条目不会因为一个停在暂停的会话又冒出来；已经打开的首页在这样的会话开始时会重新读取历史，所以那块屏暂停后卡片还在。另一个档案的会话最多三个，各有自己的卡片并写出档案名，因为它的进度不算这个档案的。直播条目的卡片只在会话使用中才写"直播"：离开一段时间的直播可能已经结束了（[赛事片库](../feature/2026-11-06-event-libraries.zh.md)）。report 只就地更新卡片的文字和进度，不会改变两块都在播放的屏的先后顺序。
 
-这一行在第一个会话会开始的位置预热它的条目：`POST /v1/playback/warm` 除了来源，也接受 `{ source, startTime }` 项，节点把起点作为 `startTime` 传给插件的 `warm()`（这是新增字段，按来源键放在 `startTimes` 里，不升级 `NODE_PROTOCOL`）。
+Apple 的两个 app 仍把这些会话单独放在 Home 的第一行"从另一块屏幕继续"，最多三个，新的在前，下面的历史各行不再显示它们（[`Sessions.swift`](../../../../clients/apple/YoloKit/Sources/YoloKit/Sessions.swift) 的 `continueCandidates()` 和 `notOffered()`）；之后要改成和播放器一样的一行。
+
+这一行预热最前面的几个条目，其中的会话从它会开始的位置预热：`POST /v1/playback/warm` 除了来源，也接受 `{ source, startTime }` 项，节点把起点作为 `startTime` 传给插件的 `warm()`（这是新增字段，按来源键放在 `startTimes` 里，不升级 `NODE_PROTOCOL`）。
 
 点一下就是 `PUT /v1/playback/device` `{ deviceId: <这块屏>, from: <那块屏> }`（[`playback.js`](../../../../clients/player/src/playback.js) 的 `continueHere()`）。`HubCore.transfer()` 一步完成：
 
@@ -181,9 +183,11 @@ Apple TV 和 iPhone、iPad app 通过 YoloKit 使用协议 2（[Apple TV 客户�
 
 - [`Sessions.swift`](../../../../clients/apple/YoloKit/Sources/YoloKit/Sessions.swift) 从 welcome、每条 `state` 和 `devices` 里保存本屏的会话和按设备 id 存放的其他会话，以及档案，和 `store.js` 一样：`continueCandidates()` 和"在用"遵循播放器的规则，`moveTargets` 是其他在线、能播放的屏，`BusyScreen` 读取 `screen_busy` 拒绝，`transfer(to:from:replace:)` 就是 `PUT /v1/playback/device`。
 - 两个 app 共用的 [`AppModel.swift`](../../../../clients/apple/Shared/AppModel.swift) 只补齐本屏自己的会话：带 `handedTo` 的 `state` 或 welcome 会关掉播放器，不汇报，也不续播；不是 `replaced` 的 `deactivate` 不算数；不显示别的屏的 `queue`。
-- 两个 app 的 Home 都以"从另一块屏幕继续"开头；第一个会话正是接手了这块屏自己会话的那个时，标题下另起一行写"已在……上继续"，和播放器首页一样；第一个会话会被预热；播放器的"移到"（电视的进度条菜单、手机的顶部栏）遇到 `screen_busy` 先问，再发 `replace: true`。
+- 两个 app 的 Home 都以"从另一块屏幕继续"开头；第一个会话正是接手了这块屏自己会话的那个时，标题下另起一行写"已在……上继续"；第一个会话会被预热；播放器的"移到"（电视的进度条菜单、手机的顶部栏）遇到 `screen_busy` 先问，再发 `replace: true`。
 
 ## 备选方案
+
+**在播放器首页最前面给其他屏的会话单独一行。** 最初就是这样上线的。它让几周前停下的会话压在主人刚在这里看的条目上面，还要主人先知道条目在哪块屏上，才知道去哪一行找。卡片上写出屏名就能说明同样的事，不需要第二行。
 
 **保留一个 active device，加上"在这里继续"。** 这是 Spotify Connect 的模型，加上更快的转移。它能快速续看，但不能独立使用：家人的电视和 owner 的手机仍然不能同时播放。
 
@@ -218,7 +222,7 @@ Apple TV 和 iPhone、iPad app 通过 YoloKit 使用协议 2（[Apple TV 客户�
 
 ## 测试
 
-会话在本地服务上亲自走一遍，同时配对一个浏览器、iOS App 和 tvOS App（[agent 验收](../testing/2026-11-20-agent-acceptance.zh.md)）：两块屏同时播放、互不取代；agent 的暂停只到它那块屏；“从另一块屏幕继续”列出其他屏的会话，接手其中一个时带上位置、字幕和队列；第一块屏暂停并带 `handedTo`，它的 welcome 不续播；“移到”遇到 `screen_busy` 先问；以及经 MCP 的默认规则 `device_ambiguous` 和 `nothing_playing`。
+会话在本地服务上亲自走一遍，同时配对一个浏览器、iOS App 和 tvOS App（[agent 验收](../testing/2026-11-20-agent-acceptance.zh.md)）：两块屏同时播放、互不取代；agent 的暂停只到它那块屏；首页列出其他屏的会话，每个只出现一次、按观看先后排列，接手其中一个时带上位置、字幕和队列；第一块屏暂停并带 `handedTo`，它的 welcome 不续播；“移到”遇到 `screen_busy` 先问；以及经 MCP 的默认规则 `device_ambiguous` 和 `nothing_playing`。
 
 ## 推迟
 

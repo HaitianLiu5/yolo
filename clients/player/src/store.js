@@ -98,13 +98,13 @@ const finished = (session) => {
 const sessionProfile = (session) => session.profile?.id ?? OWNER_PROFILE;
 
 /**
- * The sessions "Continue from another screen" offers (Agent Note
- * 2026-10-31-screen-sessions): other screens' sessions of the owner's
- * profile or this screen's own default one, with an item not finished and
- * not continued elsewhere since, newest first, offline screens' too (a
- * parked car's), one for each profile's item, at most `max`.
+ * Other screens' sessions this screen may continue (Agent Note
+ * 2026-10-31-screen-sessions): of the owner's profile or this screen's own
+ * default one, with an item not finished and not continued elsewhere
+ * since, newest first, offline screens' too (a parked car's), one for each
+ * profile's item.
  */
-export function continueCandidates({ sessions = state.sessions, self = state.deviceId, profile = state.profile, max = 3 } = {}) {
+export function continueCandidates({ sessions = state.sessions, self = state.deviceId, profile = state.profile } = {}) {
   const mine = profile?.id ?? OWNER_PROFILE;
   const seen = new Set();
   return Object.values(sessions || {})
@@ -116,16 +116,47 @@ export function continueCandidates({ sessions = state.sessions, self = state.dev
       if (seen.has(key)) return false;
       seen.add(key);
       return true;
-    })
-    .slice(0, max);
+    });
 }
 
+// Sessions of a profile whose history this screen does not read: the newest few.
+const MAX_OTHER_PROFILE = 3;
+
 /**
- * The items Continue Watching leaves to the row above it: the source keys
- * of the candidates this screen's own profile watches. Another profile's
- * session is not this profile's progress, so its entry stays.
+ * Continue Watching: one row of this profile's history `entries` and other
+ * screens' `candidates`, the last watched first, one card for one item.
+ * Each is { key, at, entry, session }; one with a `session` continues it
+ * here with its whole context. An entry has its session when that screen
+ * is the last that played the item, or plays it now: otherwise the entry's
+ * position is the newer one. A session of this profile without an entry
+ * shows only while it plays, since its entry was removed or is past the
+ * row's end. What plays now goes first, in an order its reports, which
+ * alternate between screens, do not change.
  */
-export function offeredSources(candidates, { profile = state.profile } = {}) {
+export function continueWatching({ entries = [], candidates = continueCandidates(), profile = state.profile, devices = state.devices, now = Date.now() } = {}) {
   const mine = profile?.id ?? OWNER_PROFILE;
-  return new Set(candidates.filter((session) => sessionProfile(session) === mine).map((session) => sourceKeyOf(session.item.source)));
+  const playing = (session) => session.status !== "paused" && inUse(session, { devices, now });
+  const own = new Map();
+  const others = [];
+  for (const session of candidates) {
+    if (sessionProfile(session) === mine) own.set(sourceKeyOf(session.item.source), session);
+    else if (others.length < MAX_OTHER_PROFILE) others.push(session);
+  }
+  const items = entries.map((entry) => {
+    const key = sourceKeyOf(entry.source);
+    const session = own.get(key);
+    own.delete(key);
+    const current = session && (!entry.deviceId || entry.deviceId === session.deviceId || playing(session));
+    return { key, at: Number(entry.updatedAt) || 0, entry, session: current ? session : null };
+  });
+  for (const [key, session] of own) {
+    if (playing(session)) items.push({ key, at: Infinity, entry: null, session });
+  }
+  for (const session of others) {
+    const key = `${sessionProfile(session)}|${sourceKeyOf(session.item.source)}`;
+    items.push({ key, at: Number(session.updatedAt) || 0, entry: null, session });
+  }
+  const first = (item) => (item.session && playing(item.session) ? 1 : 0);
+  // Two that play and have no entry have the same `at` (Infinity).
+  return items.sort((a, b) => first(b) - first(a) || (a.at === b.at ? 0 : b.at - a.at) || (a.key < b.key ? -1 : 1));
 }
