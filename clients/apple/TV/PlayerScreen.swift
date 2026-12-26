@@ -123,7 +123,7 @@ struct PlayerScreen: UIViewControllerRepresentable {
       UIAction(title: title, state: chosenQuality == cap ? .on : .off) { _ in chooseQuality(cap) }
     }
     return UIMenu(title: t("Quality"), image: UIImage(systemName: "slider.horizontal.3"), options: .singleSelection, children:
-      [choice(t("Auto"), nil), choice(t("Highest"), .some(nil))] + qualityChoices.reversed().map { choice(AppModel.rate($0), .some($0)) })
+      [choice(t("Auto"), nil), choice(t("Highest"), .some(nil))] + qualityChoices.reversed().map { choice(AppModel.qualityChoice($0), .some($0)) })
   }
 
   /// The player's danmaku settings, as Settings > This screen offers them.

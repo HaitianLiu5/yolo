@@ -283,3 +283,10 @@ extension MediaItem {
     event?.line(locale: Language.shared.locale, live: t("Live"), today: t("Today"))
   }
 }
+
+extension MediaItem {
+  /// A show's episodes, counted.
+  @MainActor var episodeCount: String? {
+    episodes.map { $0 == 1 ? t("1 episode") : t("\($0) episodes") }
+  }
+}

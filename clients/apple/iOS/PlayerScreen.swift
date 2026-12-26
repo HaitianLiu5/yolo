@@ -26,6 +26,9 @@ struct PlayerScreen: View {
   @State private var touched = 0
   /// The list of what plays next, beside the picture.
   @State private var listing = false
+  /// The run of the item on screen, from it on.
+  @State private var run: (title: String?, items: [MediaItem]) = (nil, [])
+  private var follows: Bool { run.items.count > 1 }
   /// What double-tapping a side of the picture skipped, shown on that side
   /// for a moment; taps in a row add up.
   @State private var skipped: (seconds: Int, at: Date)?
@@ -99,12 +102,12 @@ struct PlayerScreen: View {
       if shown, player.current != nil || model.starting != nil {
         controls.transition(.opacity)
       }
-      if listing, player.current != nil {
+      if listing, follows, player.current != nil {
         Color.black.opacity(0.3).ignoresSafeArea()
           .onTapGesture { withAnimation { listing = false } }
         HStack {
           Spacer()
-          UpNextPanel(model: model) { withAnimation { listing = false } }
+          UpNextPanel(model: model, title: run.title, items: run.items) { withAnimation { listing = false } }
         }
         .transition(.move(edge: .trailing))
       }
@@ -119,6 +122,12 @@ struct PlayerScreen: View {
       Button("Cancel", role: .cancel) { model.answerBusy(move, replace: false) }
     } message: { move in
       Text(move.screen.question)
+    }
+    .task(id: player.sessionId) {
+      let next = await model.upNext()
+      guard !Task.isCancelled else { return }
+      run = next
+      if !follows { listing = false }
     }
     .task(id: touched) {
       try? await Task.sleep(for: .seconds(4))
@@ -232,8 +241,10 @@ struct PlayerScreen: View {
           Spacer(minLength: 16)
           HStack(spacing: 0) {
             if !player.tracks.subtitles.isEmpty { SubtitlesMenu(model: model) }
-            GlassIcon(systemImage: "list.bullet", label: "Up Next") {
-              withAnimation { listing = true }
+            if follows {
+              GlassIcon(systemImage: "list.bullet", label: "Up Next") {
+                withAnimation { listing = true }
+              }
             }
             SettingsMenu(model: model)
             AirPlayButton().frame(width: PlayerScreen.control + 4, height: PlayerScreen.control)
@@ -475,10 +486,9 @@ private struct Timeline: View {
 /// gives it (a show's episodes, a video's parts); a tap plays one here.
 private struct UpNextPanel: View {
   let model: AppModel
+  let title: String?
+  let items: [MediaItem]
   let close: () -> Void
-  @State private var title: String?
-  @State private var items: [MediaItem] = []
-  @State private var loaded = false
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
@@ -490,48 +500,22 @@ private struct UpNextPanel: View {
           .accessibilityLabel("Close")
       }
       .padding(16)
-      if !loaded {
-        // As tall as the panel, whatever the rows come to.
-        ScrollView {
-          VStack(spacing: 4) {
-            ForEach(0..<4, id: \.self) { index in
-              Skeleton(index: index) {
-                HStack(spacing: 12) {
-                  RoundedRectangle(cornerRadius: 6).frame(width: 128, height: 72)
-                  VStack(alignment: .leading, spacing: 4) {
-                    SkeletonLine(font: .subheadline.weight(.medium), width: 0.9)
-                    SkeletonLine(font: .caption, width: 0.35)
-                  }
-                }
-                .padding(8)
+      ScrollView {
+        LazyVStack(spacing: 4) {
+          ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+            Button {
+              if index > 0 {
+                model.play(item)
+                close()
               }
+            } label: {
+              row(item, playing: index == 0)
             }
+            .buttonStyle(.pressable)
           }
-          .padding(.horizontal, 8)
         }
-        .scrollDisabled(true)
-      } else if items.isEmpty {
-        Text("Nothing plays after this.")
-          .foregroundStyle(.secondary)
-          .frame(maxWidth: .infinity, maxHeight: .infinity)
-      } else {
-        ScrollView {
-          LazyVStack(spacing: 4) {
-            ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-              Button {
-                if index > 0 {
-                  model.play(item)
-                  close()
-                }
-              } label: {
-                row(item, playing: index == 0)
-              }
-              .buttonStyle(.pressable)
-            }
-          }
-          .padding(.horizontal, 8)
-          .padding(.bottom, 16)
-        }
+        .padding(.horizontal, 8)
+        .padding(.bottom, 16)
       }
     }
     .foregroundStyle(.white)
@@ -539,10 +523,6 @@ private struct UpNextPanel: View {
     .frame(maxHeight: .infinity)
     .background(.ultraThinMaterial)
     .environment(\.colorScheme, .dark)
-    .task(id: model.player.sessionId) {
-      (title, items) = await model.upNext()
-      loaded = true
-    }
   }
 
   private func row(_ item: MediaItem, playing: Bool) -> some View {
@@ -635,7 +615,7 @@ private struct SettingsMenu: View {
           Text("Auto").tag(QualityTag.auto)
           Text("Highest").tag(QualityTag.capped(nil))
           ForEach(model.qualityChoices.reversed(), id: \.self) { kbps in
-            Text(AppModel.rate(kbps)).tag(QualityTag.capped(kbps))
+            Text(AppModel.qualityChoice(kbps)).tag(QualityTag.capped(kbps))
           }
         }
       } label: {
@@ -703,7 +683,7 @@ private struct SettingsMenu: View {
       switch self {
       case .auto: t("Quality: Auto")
       case .capped(nil): t("Quality: Highest")
-      case .capped(let kbps?): t("Quality: \(AppModel.rate(kbps))")
+      case .capped(let kbps?): t("Quality: \(AppModel.qualityName(kbps))")
       }
     }
   }
