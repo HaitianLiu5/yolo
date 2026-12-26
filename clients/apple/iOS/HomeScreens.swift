@@ -50,6 +50,14 @@ struct HomeScreen: View {
   var body: some View {
     NavigationStack {
       ScrollView {
+        if model.browser == nil {
+          VStack(alignment: .leading, spacing: 24) {
+            SkeletonShelf(landscape: true)
+            SkeletonShelf(landscape: false)
+            SkeletonShelf(landscape: false)
+          }
+          .padding(.bottom)
+        }
         if let browser = model.browser {
           LazyVStack(alignment: .leading, spacing: 24) {
             if let error = browser.error {
@@ -66,6 +74,9 @@ struct HomeScreen: View {
             // What was playing leads, as the largest cards, titled like
             // every row below it.
             let history = model.notOffered(browser.history)
+            if browser.pending.contains(.history) {
+              SkeletonShelf(landscape: true)
+            }
             if !history.isEmpty {
               Shelf(title: Text("Recent"), items: history, landscape: true)
             }
@@ -80,16 +91,17 @@ struct HomeScreen: View {
             }
             if !browser.movies.isEmpty {
               Shelf(title: Text("Movies"), items: browser.movies, landscape: false, all: .movies)
+            } else if browser.pending.contains(.movies) {
+              SkeletonShelf(landscape: false)
             }
             if !browser.shows.isEmpty {
               Shelf(title: Text("Shows"), items: browser.shows, landscape: false, all: .shows)
+            } else if browser.pending.contains(.shows) {
+              SkeletonShelf(landscape: false)
             }
             if browser.loaded && browser.feed.rows.isEmpty && browser.history.isEmpty && browser.videos.isEmpty && browser.events.isEmpty && browser.movies.isEmpty && browser.shows.isEmpty && browser.error == nil {
               Text("Nothing here yet")
                 .foregroundStyle(.secondary).padding(.horizontal, CardsAcross.margin)
-            }
-            if !browser.loaded {
-              ProgressView().frame(maxWidth: .infinity)
             }
           }
           .padding(.bottom)
@@ -103,9 +115,10 @@ struct HomeScreen: View {
       .navigationDestination(for: MediaItem.self) { item in ItemScreen(item: item) }
       .navigationDestination(for: LibraryGrid.Kind.self) { kind in LibraryGrid(kind: kind) }
     }
-    .task { await model.browser?.load() }
+    // The tabs show before the server is checked, and the browser after it.
+    .task(id: model.screen) { await model.browser?.load() }
     // The rows Yolo fills by itself are asked for again while Home shows.
-    .task { await model.browser?.keepFeedFresh() }
+    .task(id: model.screen) { await model.browser?.keepFeedFresh() }
     .onChange(of: model.player.isPresented) { _, shown in
       if !shown { Task { await model.browser?.load() } }
     }
@@ -290,6 +303,51 @@ struct Shelf: View {
   }
 }
 
+/// A row whose items are on their way: a bar for its title and cards of the
+/// row's own shape, as many as the screen shows.
+struct SkeletonShelf: View {
+  @Environment(\.horizontalSizeClass) private var sizeClass
+  let landscape: Bool
+
+  var body: some View {
+    let across = CardsAcross.of(landscape: landscape, regular: sizeClass == .regular)
+    VStack(alignment: .leading, spacing: 8) {
+      Skeleton { SkeletonLine(font: .title2.bold()) }
+        .frame(width: 120)
+        .padding(.horizontal, CardsAcross.margin)
+      ScrollView(.horizontal, showsIndicators: false) {
+        HStack(alignment: .top, spacing: CardsAcross.spacing) {
+          ForEach(0...across.count / across.span, id: \.self) { index in
+            SkeletonCard(landscape: landscape, index: index)
+              .containerRelativeFrame(.horizontal, count: across.count, span: across.span, spacing: CardsAcross.spacing)
+          }
+        }
+      }
+      .contentMargins(.horizontal, CardsAcross.margin, for: .scrollContent)
+      .scrollDisabled(true)
+    }
+  }
+}
+
+/// An `ItemCard`'s place, in its boxes.
+struct SkeletonCard: View {
+  let landscape: Bool
+  let index: Int
+
+  var body: some View {
+    Skeleton(index: index) {
+      VStack(alignment: .leading, spacing: 4) {
+        RoundedRectangle(cornerRadius: landscape ? 12 : 8)
+          .aspectRatio(landscape ? 16 / 9 : 2 / 3, contentMode: .fit)
+        VStack(alignment: .leading, spacing: 1) {
+          SkeletonLine(font: .subheadline, width: 0.8)
+          SkeletonLine(font: .caption, width: 0.45)
+        }
+      }
+    }
+  }
+}
+
 /// "Continue from another screen": other screens' sessions as landscape
 /// cards, the play button continuing one here with its whole context while
 /// that screen pauses.
@@ -458,12 +516,17 @@ struct ItemCard: View {
 struct PosterGrid: View {
   @Environment(\.horizontalSizeClass) private var sizeClass
   let items: [MediaItem]
+  /// The first results are on their way: skeletons in their place.
+  var loading = false
 
   var body: some View {
     let minimum: CGFloat = sizeClass == .regular ? 140 : 100
     LazyVGrid(columns: [GridItem(.adaptive(minimum: minimum), spacing: CardsAcross.spacing, alignment: .top)], spacing: 16) {
       ForEach(items) { item in
         ItemCard(item: item, landscape: false)
+      }
+      if loading && items.isEmpty {
+        ForEach(0..<(sizeClass == .regular ? 14 : 9), id: \.self) { SkeletonCard(landscape: false, index: $0) }
       }
     }
     .padding(.horizontal, CardsAcross.margin)
@@ -635,20 +698,33 @@ struct ArtworkView: View {
   @Environment(AppModel.self) private var model
   let thumbnail: String?
   let landscape: Bool
+  /// A picture already loaded that stands in until this one comes.
+  var meanwhile: String? = nil
   @State private var image: UIImage?
+  /// No picture came: a glyph says so, never while one is on its way.
+  @State private var missing = false
 
   var body: some View {
     Rectangle().fill(.white.opacity(0.08))
       .overlay {
         if let image {
           Image(uiImage: image).resizable().scaledToFill()
-        } else {
+        } else if missing {
           Image(systemName: "film").font(.title).foregroundStyle(.tertiary)
         }
       }
       .clipped()
       .task(id: thumbnail) {
-        image = await model.artwork?.image(for: thumbnail, landscape: landscape)
+        let asked = ContinuousClock.now
+        let standIn = meanwhile == nil ? nil : await model.artwork?.kept(meanwhile, landscape: landscape)
+        if image == nil { image = standIn }
+        let loaded = await model.artwork?.image(for: thumbnail, landscape: landscape) ?? standIn
+        guard !Task.isCancelled else { return }
+        // One already kept shows at once; one that took a while fades in.
+        withAnimation(ContinuousClock.now - asked > .milliseconds(50) ? .easeOut(duration: 0.22) : nil) {
+          image = loaded
+          missing = loaded == nil
+        }
       }
   }
 }
@@ -661,30 +737,40 @@ struct EpisodesScreen: View {
   @State private var title: String?
   @State private var seasons: [Season] = []
   @State private var chosen: MediaItem?
+  /// The owner chose the episode, so a newer answer keeps it.
+  @State private var picked = false
   @State private var error: String?
 
   var body: some View {
     Group {
       if let chosen {
-        DetailScreen(item: chosen, show: title ?? show.title, seasons: seasons, versions: show.hasVersions) { self.chosen = $0 }
+        DetailScreen(item: chosen, show: title ?? show.title, showThumbnail: show.thumbnail, seasons: seasons, versions: show.hasVersions) {
+          self.chosen = $0
+          picked = true
+        }
       } else if let error {
         Text(error).foregroundStyle(.secondary).padding(.horizontal, CardsAcross.margin)
       } else {
-        ProgressView()
+        DetailSkeleton(show: show)
       }
     }
     .toolbar(.hidden, for: .tabBar)
     .task {
       guard let browser = model.browser else { return }
+      if chosen == nil, let kept = browser.kept(childrenOf: show) { fill(kept) }
       do {
-        let (parent, items) = try await browser.api.children(of: show)
-        title = parent
-        seasons = Season.group(items)
-        chosen = Self.upNext(items)
+        fill(try await browser.children(of: show))
       } catch where !Browser.cancelled(error) {
         self.error = Browser.describe(error, loading: .episodes)
       } catch {}
     }
+  }
+
+  private func fill(_ children: Browser.Children) {
+    title = children.title
+    seasons = Season.group(children.items)
+    let same = picked ? children.items.first { $0.id == chosen?.id } : nil
+    chosen = same ?? Self.upNext(children.items)
   }
 
   /// The episode the page opens on: the first started, else the first
@@ -699,6 +785,8 @@ struct SearchScreen: View {
   @Environment(AppModel.self) private var model
   @State private var text = ""
   @State private var results: [MediaItem] = []
+  /// A search is on its way.
+  @State private var searching = false
   @State private var message: String?
 
   var body: some View {
@@ -710,26 +798,33 @@ struct SearchScreen: View {
         if let link {
           Button("Play link") { model.play(url: link) }.buttonStyle(.borderedProminent).padding()
         }
-        PosterGrid(items: results).padding(.vertical)
+        PosterGrid(items: results, loading: searching).padding(.vertical)
       }
       .navigationTitle(t("Search"))
       .searchable(text: $text, placement: .navigationBarDrawer(displayMode: .always), prompt: t("Movies, shows, or a video link"))
       .textInputAutocapitalization(.never)
       .navigationDestination(for: MediaItem.self) { item in ItemScreen(item: item) }
     }
-    .task(id: text) {
+    .task(id: [text, model.browser == nil ? "" : "ready"]) {
       let query = text.trimmingCharacters(in: .whitespaces)
       guard !query.isEmpty, link == nil, let browser = model.browser else {
         results = []
         message = nil
+        searching = false
         return
       }
+      message = nil
+      searching = true
       try? await Task.sleep(for: .milliseconds(300))
       guard !Task.isCancelled else { return }
       do {
-        results = try await browser.api.search(query)
+        let found = try await browser.api.search(query)
+        guard !Task.isCancelled else { return }
+        results = found
+        searching = false
         message = results.isEmpty ? t("Nothing in your libraries matches “\(query)”.") : nil
       } catch where !Browser.cancelled(error) {
+        searching = false
         message = Browser.describe(error, loading: .search)
       } catch {
         // The next keystroke cancelled this search.
