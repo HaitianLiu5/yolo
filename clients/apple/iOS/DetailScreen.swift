@@ -12,6 +12,8 @@ struct DetailScreen: View {
   let item: MediaItem
   /// The show an episode belongs to, its seasons, and choosing another.
   var show: String? = nil
+  /// The show's picture, on screen until the episode's own comes.
+  var showThumbnail: String? = nil
   var seasons: [Season] = []
   /// These are a game's versions, choices of one thing, not a season's run.
   var versions = false
@@ -107,7 +109,7 @@ struct DetailScreen: View {
   }
 
   private var header: some View {
-    DetailHeader(thumbnail: item.thumbnail) {
+    DetailHeader(thumbnail: item.thumbnail, meanwhile: showThumbnail) {
       Text(show ?? item.title).font(show == nil ? .title.bold() : .title3.weight(.semibold))
         .lineLimit(3).minimumScaleFactor(0.7)
       if let episode = episodeLine {
@@ -203,11 +205,12 @@ struct DetailScreen: View {
 struct DetailHeader<Title: View>: View {
   @Environment(\.horizontalSizeClass) private var sizeClass
   let thumbnail: String?
+  var meanwhile: String? = nil
   @ViewBuilder let title: Title
 
   var body: some View {
     backdrop
-      .overlay { ArtworkView(thumbnail: thumbnail, landscape: true) }
+      .overlay { ArtworkView(thumbnail: thumbnail, landscape: true, meanwhile: meanwhile) }
       .clipped()
       .overlay {
         LinearGradient(colors: [.clear, .clear, Color(.systemBackground)], startPoint: .top, endPoint: .bottom)

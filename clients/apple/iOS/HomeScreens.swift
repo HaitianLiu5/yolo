@@ -662,6 +662,8 @@ struct ArtworkView: View {
   @Environment(AppModel.self) private var model
   let thumbnail: String?
   let landscape: Bool
+  /// A picture already loaded that stands in until this one comes.
+  var meanwhile: String? = nil
   @State private var image: UIImage?
   /// No picture came: a glyph says so, never while one is on its way.
   @State private var missing = false
@@ -678,7 +680,9 @@ struct ArtworkView: View {
       .clipped()
       .task(id: thumbnail) {
         let asked = ContinuousClock.now
-        let loaded = await model.artwork?.image(for: thumbnail, landscape: landscape)
+        let standIn = meanwhile == nil ? nil : await model.artwork?.kept(meanwhile, landscape: landscape)
+        if image == nil { image = standIn }
+        let loaded = await model.artwork?.image(for: thumbnail, landscape: landscape) ?? standIn
         guard !Task.isCancelled else { return }
         // One already kept shows at once; one that took a while fades in.
         withAnimation(ContinuousClock.now - asked > .milliseconds(50) ? .easeOut(duration: 0.22) : nil) {
@@ -704,7 +708,7 @@ struct EpisodesScreen: View {
   var body: some View {
     Group {
       if let chosen {
-        DetailScreen(item: chosen, show: title ?? show.title, seasons: seasons, versions: show.hasVersions) {
+        DetailScreen(item: chosen, show: title ?? show.title, showThumbnail: show.thumbnail, seasons: seasons, versions: show.hasVersions) {
           self.chosen = $0
           picked = true
         }
