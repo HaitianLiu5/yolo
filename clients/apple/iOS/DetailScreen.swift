@@ -22,7 +22,6 @@ struct DetailScreen: View {
   @State private var details: ItemDetails?
   @State private var error: String?
   @State private var expanded = false
-  @Environment(\.horizontalSizeClass) private var sizeClass
 
   var body: some View {
     ScrollView {
@@ -32,6 +31,8 @@ struct DetailScreen: View {
           facts
           if let genres = details?.genres, !genres.isEmpty {
             Text(genres.joined(separator: ", ")).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+          } else if waiting && described {
+            Skeleton { SkeletonLine(font: .subheadline) }.frame(width: 160)
           }
         }
         .padding(.horizontal, CardsAcross.margin)
@@ -48,6 +49,8 @@ struct DetailScreen: View {
               .lineLimit(expanded ? nil : 3)
               .frame(maxWidth: 720, alignment: .leading)
               .onTapGesture { withAnimation { expanded.toggle() } }
+          } else if waiting {
+            DescriptionSkeleton()
           }
           ForEach(seasons) { season in
             EpisodeStrip(season: season, versions: versions, heading: heading, chosen: item.id, choose: choose)
@@ -66,6 +69,8 @@ struct DetailScreen: View {
           }
           if let people = details?.people, !people.isEmpty {
             PeopleRow(people: people)
+          } else if waiting && described {
+            PeopleSkeleton()
           }
           information
           if let error {
@@ -83,47 +88,31 @@ struct DetailScreen: View {
     .toolbar(.hidden, for: .tabBar)
     .navigationBarTitleDisplayMode(.inline)
     .task(id: item.id) {
+      // Another episode's details never stand in for this one's.
+      details = model.browser?.kept(detailsOf: item)
+      error = nil
       do {
-        details = try await model.browser?.api.details(of: item)
+        let answer = try await model.browser?.details(of: item)
+        guard !Task.isCancelled else { return }
+        withAnimation(.easeOut(duration: 0.22)) { details = answer }
       } catch where !Browser.cancelled(error) {
         // The page still plays from what the card knew.
-        self.error = Browser.describe(error, loading: .details)
+        if details == nil { self.error = Browser.describe(error, loading: .details) }
       } catch {}
     }
     .onChange(of: model.player.isPresented) { _, shown in
       // Back from playing: Yolo has the new position.
-      if !shown { Task { details = try? await model.browser?.api.details(of: item) } }
+      if !shown { Task { if let answer = try? await model.browser?.details(of: item) { details = answer } } }
     }
   }
 
-  /// The landscape picture, fading into the page, with the title over it.
   private var header: some View {
-    backdrop
-      .overlay { ArtworkView(thumbnail: item.thumbnail, landscape: true) }
-      .clipped()
-      .overlay {
-        LinearGradient(colors: [.clear, .clear, Color(.systemBackground)], startPoint: .top, endPoint: .bottom)
+    DetailHeader(thumbnail: item.thumbnail) {
+      Text(show ?? item.title).font(show == nil ? .title.bold() : .title3.weight(.semibold))
+        .lineLimit(3).minimumScaleFactor(0.7)
+      if let episode = episodeLine {
+        Text(episode).font(show == nil ? .headline : .title2.bold())
       }
-      .overlay(alignment: .bottom) {
-        VStack(spacing: 4) {
-          Text(show ?? item.title).font(show == nil ? .title.bold() : .title3.weight(.semibold))
-            .lineLimit(3).minimumScaleFactor(0.7)
-          if let episode = episodeLine {
-            Text(episode).font(show == nil ? .headline : .title2.bold())
-          }
-        }
-        .multilineTextAlignment(.center)
-        .padding(.horizontal, CardsAcross.margin)
-      }
-  }
-
-  /// A phone's picture is 4:3 of its width; an iPad's, as wide as the page,
-  /// stops at half the screen so what it is and Play show without scrolling.
-  @ViewBuilder private var backdrop: some View {
-    if sizeClass == .regular {
-      Color.clear.frame(maxWidth: .infinity).containerRelativeFrame(.vertical) { height, _ in height / 2 }
-    } else {
-      Color.clear.aspectRatio(4 / 3, contentMode: .fit)
     }
   }
 
@@ -132,6 +121,13 @@ struct DetailScreen: View {
     let number = [item.season.map { "S\($0)" }, item.episode.map { "E\($0)" }].compactMap { $0 }.joined(separator: " • ")
     return [number.isEmpty ? nil : number, item.episodeTitle].compactMap { $0 }.joined(separator: " - ")
   }
+
+  /// The details are on their way: skeletons keep their places.
+  private var waiting: Bool { details == nil && error == nil }
+
+  /// A movie or an episode has genres, ratings, and people; a web video
+  /// seldom does, so nothing holds a place for them.
+  private var described: Bool { item.site == nil }
 
   private var duration: Double? { details?.duration ?? item.duration }
 
@@ -200,6 +196,134 @@ struct DetailScreen: View {
     var style = Date.FormatStyle.dateTime.month(.abbreviated).day().year().locale(Language.shared.locale)
     style.timeZone = TimeZone(identifier: "UTC")!
     return day.formatted(style)
+  }
+}
+
+/// The landscape picture, fading into the page, with the title over it.
+struct DetailHeader<Title: View>: View {
+  @Environment(\.horizontalSizeClass) private var sizeClass
+  let thumbnail: String?
+  @ViewBuilder let title: Title
+
+  var body: some View {
+    backdrop
+      .overlay { ArtworkView(thumbnail: thumbnail, landscape: true) }
+      .clipped()
+      .overlay {
+        LinearGradient(colors: [.clear, .clear, Color(.systemBackground)], startPoint: .top, endPoint: .bottom)
+      }
+      .overlay(alignment: .bottom) {
+        VStack(spacing: 4) { title }
+          .multilineTextAlignment(.center)
+          .padding(.horizontal, CardsAcross.margin)
+      }
+  }
+
+  /// A phone's picture is 4:3 of its width; an iPad's, as wide as the page,
+  /// stops at half the screen so what it is and Play show without scrolling.
+  @ViewBuilder private var backdrop: some View {
+    if sizeClass == .regular {
+      Color.clear.frame(maxWidth: .infinity).containerRelativeFrame(.vertical) { height, _ in height / 2 }
+    } else {
+      Color.clear.aspectRatio(4 / 3, contentMode: .fit)
+    }
+  }
+}
+
+/// A show's page while its episodes are on their way: the picture and name
+/// its card had, and the places of the rest.
+struct DetailSkeleton: View {
+  let show: MediaItem
+
+  var body: some View {
+    ScrollView {
+      VStack(spacing: 16) {
+        DetailHeader(thumbnail: show.thumbnail) {
+          Text(show.title).font(.title3.weight(.semibold)).lineLimit(3).minimumScaleFactor(0.7)
+          Skeleton { SkeletonLine(font: .title2.bold()) }.frame(width: 220)
+        }
+        VStack(spacing: 6) {
+          Skeleton { SkeletonLine(font: .subheadline) }.frame(width: 160)
+          Skeleton { SkeletonLine(font: .subheadline) }.frame(width: 160)
+        }
+        Skeleton {
+          HStack(spacing: 12) {
+            Capsule().frame(height: 50)
+            Circle().frame(width: 50, height: 50)
+          }
+        }
+        .frame(maxWidth: 480)
+        .padding(.horizontal, 40)
+        VStack(alignment: .leading, spacing: 20) {
+          DescriptionSkeleton()
+          VStack(alignment: .leading, spacing: 10) {
+            Skeleton { SkeletonLine(font: .title3.bold()) }.frame(width: 120)
+            ScrollView(.horizontal, showsIndicators: false) {
+              HStack(alignment: .top, spacing: 12) {
+                ForEach(0..<5, id: \.self) { index in
+                  Skeleton(index: index) {
+                    VStack(alignment: .leading, spacing: 6) {
+                      RoundedRectangle(cornerRadius: 10).aspectRatio(16 / 9, contentMode: .fit)
+                      SkeletonLine(font: .subheadline, width: 0.8)
+                    }
+                  }
+                  .frame(width: 200)
+                }
+              }
+              .padding(.vertical, 3)
+            }
+            .scrollDisabled(true)
+            .padding(.horizontal, -CardsAcross.margin)
+            .contentMargins(.horizontal, CardsAcross.margin, for: .scrollContent)
+          }
+          PeopleSkeleton()
+        }
+        .frame(maxWidth: DetailScreen.readable, alignment: .leading)
+        .padding(.horizontal, CardsAcross.margin)
+        .frame(maxWidth: .infinity)
+      }
+      .padding(.bottom, 24)
+    }
+    .ignoresSafeArea(edges: .top)
+    .toolbarBackground(.hidden, for: .navigationBar)
+    .navigationBarTitleDisplayMode(.inline)
+  }
+}
+
+/// The three lines a description shows before it is opened.
+private struct DescriptionSkeleton: View {
+  var body: some View {
+    Skeleton {
+      VStack(spacing: 0) {
+        SkeletonLine(font: .callout)
+        SkeletonLine(font: .callout)
+        SkeletonLine(font: .callout, width: 0.6)
+      }
+    }
+    .frame(maxWidth: 720)
+  }
+}
+
+/// The ratings' line and the first of the people, in `PeopleRow`'s boxes.
+private struct PeopleSkeleton: View {
+  var body: some View {
+    VStack(alignment: .leading, spacing: 20) {
+      Skeleton { SkeletonLine(font: .subheadline) }.frame(width: 110)
+      VStack(alignment: .leading, spacing: 10) {
+        Skeleton { SkeletonLine(font: .title3.bold()) }.frame(width: 140)
+        HStack(alignment: .top, spacing: 14) {
+          ForEach(0..<4, id: \.self) { index in
+            Skeleton(index: index) {
+              VStack(spacing: 6) {
+                Circle().frame(width: 64, height: 64)
+                SkeletonLine(font: .caption)
+              }
+            }
+            .frame(width: 76)
+          }
+        }
+      }
+    }
   }
 }
 

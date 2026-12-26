@@ -29,6 +29,12 @@ final class Browser {
   /// and last night's games. One it cannot give keeps what the home shows.
   private(set) var feed = Feed()
   private(set) var loaded = false
+  /// The rows of the first load still on their way, which the home shows as
+  /// skeletons; a later load keeps the rows it has. Rows that may never come
+  /// (what is on, what is new, events) have none.
+  private(set) var pending: Set<PendingRow> = Set(PendingRow.allCases)
+
+  enum PendingRow: CaseIterable { case history, movies, shows }
   private(set) var error: String?
 
   init(api: APIClient) {
@@ -50,16 +56,19 @@ final class Browser {
         videos = items.filter { !($0.plugin.map(fromLibraries.contains) ?? true) }
       }
     }
+    settled(.history)
 
     var failure: Error?
     if case .failure(let error) = history { failure = error }
     if case .success(let libraries) = libraries {
+      if !libraries.contains(where: { $0.type == "show" }) { settled(.shows) }
       if let movieLibrary = libraries.first(where: { $0.type == "movie" }) {
         switch await Self.attempt({ try await self.api.items(in: movieLibrary) }) {
         case .success(let items): movies = items
         case .failure(let error): failure = error
         }
       }
+      settled(.movies)
       var shows: [MediaItem] = []
       var seen = Set<String>()
       for library in libraries where library.type == "show" {
@@ -69,6 +78,7 @@ final class Browser {
         }
       }
       self.shows = shows
+      settled(.shows)
       var events: [EventRow] = []
       for library in libraries where library.type == "event" {
         switch await Self.attempt({ try await self.api.items(in: library) }) {
@@ -84,7 +94,37 @@ final class Browser {
     // not a failure; the next load shows the rows.
     if let failure, !Self.cancelled(failure) { self.error = Self.describe(failure) } else if failure == nil { self.error = nil }
     await feedLoad
+    // Nor has it loaded: the skeletons stay for the next one.
+    guard !Task.isCancelled else { return }
+    pending = []
     loaded = true
+  }
+
+  /// The row came, or there is none: its skeleton goes, unless the view
+  /// cancelled this load.
+  private func settled(_ row: PendingRow) {
+    if !Task.isCancelled { pending.remove(row) }
+  }
+
+  /// What pages were opened with, kept while the app runs: a page opened
+  /// again shows it at once and asks for it anew behind.
+  @ObservationIgnored private var keptDetails: [String: ItemDetails] = [:]
+  @ObservationIgnored private var keptChildren: [String: Children] = [:]
+  typealias Children = (title: String?, items: [MediaItem])
+
+  func kept(detailsOf item: MediaItem) -> ItemDetails? { keptDetails[item.id] }
+  func kept(childrenOf item: MediaItem) -> Children? { keptChildren[item.id] }
+
+  func details(of item: MediaItem) async throws -> ItemDetails {
+    let details = try await api.details(of: item)
+    keptDetails[item.id] = details
+    return details
+  }
+
+  func children(of item: MediaItem) async throws -> Children {
+    let children = try await api.children(of: item)
+    keptChildren[item.id] = children
+    return children
   }
 
   /// Asks Yolo for the rows again.
