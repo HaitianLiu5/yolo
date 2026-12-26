@@ -49,7 +49,7 @@ Status: implemented
 }
 ```
 
-`attribution` 是插件的数据要求附带的那一条声明，形如 `{ text, url? }`；节点把每个记录被采用的插件的声明收进匹配的 `attributions`（[到达 /v1 和 get_item](#reaching-v1-and-get_item)）。`ids` 的键是插件自己起的名字；核心只把它们当作不透明的字符串读。`language` 是节点的 `YOLO_METADATA_LANGUAGE`，没有时为 `en`；插件自己的 `language` 选项优先，某个字段没有译文时，插件退回到作品原语言的版本。
+`attribution` 是插件的数据要求附带的那一条声明，形如 `{ text, url? }`；节点把每个记录被采用的插件的声明收进匹配的 `attributions`（[到达 /v1 和 get_item](#reaching-v1-and-get_item)）。`ids` 的键是插件自己起的名字；核心只把它们当作不透明的字符串读。`language` 是节点的 `YOLO_METADATA_LANGUAGE`，没有时为 `en`；为屏幕查详情时是屏幕显示的语言（[用屏幕的语言](#in-the-screens-language)）；插件自己的 `language` 选项优先，某个字段没有译文时，插件退回到作品原语言的版本。
 
 <a id="matching-an-item"></a>
 
@@ -106,6 +106,7 @@ B 站的分 P 是不同的条目（`?p=8` 是条目 id 的一部分），所以�
 - **对投稿来说，匹配描述作品。** 其他种类（`video`、`live`）的片源条目在有记录被采用时，取用作品的简介、人物、类型、日期、年份、评分、剧集信息、所属的剧、id 和图片，并变成 `kind: "episode"` 或 `"movie"`。投稿自己的信息移到 `upload` 下：`{ title, description, channel, date, url, stats }`。条目的 `title` 变成作品的显示标题 `Nathan For You S1E8 — <分集标题>`，季集号不补零，和 Plex 插件给分集起标题的方式一样（核心里的 `workTitle()`）。
 - **只有身份、没有记录时，只改名字。** 模型认出、但没有插件确认的投稿（[第 6 步](#matching-an-item)）采用显示标题、`kind` 和 `series`，保留它自己的简介、人物和图片，自己的标题放在 `upload.title`。
 - **有些字段始终属于片源。** `duration`、`url`、`stats`、`progress`、音轨和字幕、章节和弹幕描述的是用户播放的这份拷贝，所以元数据从不替换它们。
+- <a id="in-the-screens-language"></a>**每个屏幕用自己的语言看详情。** 每个 `/v1` 请求都用 `yolo-language` 头说明屏幕显示的语言，`GET /v1/library/items/:id` 用这种语言查询作品。这种语言的片名、简介、类型和人名随后替换片源里其他语言的文字（核心的 `inLanguage()`），有译文的插件也排在没有译文的较早插件之前。已经是屏幕语言的文字保持不变，没有译文的也保持不变，按文字种类判断；"第 1 集" 或 "Episode 1" 不会替换一集真正的名字。人名的配对方法和照片相同。没有这个头的请求，比如来自 agent 或旧客户端的，结果和以前一样。识别仍使用节点的语言。
 - **元数据插件之间按加载顺序决定。** 每个字段取最早拥有它的插件，所以手写的 NFO 胜过数据库，Wikipedia 用用户的语言写的剧集简介胜过 TVmaze 的英文简介。`series`、`show` 和 `ids` 也这样逐个子字段合并；前面的插件列出了某个人却没有照片时，后面的插件用同样的办法给他补上照片。
 
 <a id="one-person-under-two-names"></a>**同一个人的两个名字。** 英文媒体库写 "Emma Watson"，用中文查询的数据库写艾玛·沃森，只比较显示的名字时，媒体库里大多数演员都配不上照片。所以插件知道时会给出人物的 `originalName`（TMDB 的 `original_name`、Wikidata 的英文标签），核心里的 `withPhotos()` 比较双方的两个名字，忽略大小写、重音符号、空格和标点。只有一方有的名字配不上照片：不根据角色或演员表的顺序去猜。`mergeDetails()` 的结果里不带 `originalName`，因为没有屏幕显示它。

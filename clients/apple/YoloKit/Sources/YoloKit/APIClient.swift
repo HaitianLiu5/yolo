@@ -36,6 +36,7 @@ public struct APIClient: Sendable {
     request.setValue(String(ClientProtocol.version), forHTTPHeaderField: ClientProtocol.header)
     request.setValue("Bearer \(credential.token)", forHTTPHeaderField: "Authorization")
     request.setValue("application/json", forHTTPHeaderField: "Accept")
+    if let language = ShownLanguage.tag { request.setValue(language, forHTTPHeaderField: ShownLanguage.header) }
     if let body {
       request.setValue("application/json", forHTTPHeaderField: "Content-Type")
       request.httpBody = body.encoded()

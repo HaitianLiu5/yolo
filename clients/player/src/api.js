@@ -1,5 +1,5 @@
-import { CLIENT_PROTOCOL, CLIENT_PROTOCOL_HEADER } from "@useyolo/core";
-import { t } from "./i18n.js";
+import { CLIENT_PROTOCOL, CLIENT_PROTOCOL_HEADER, LANGUAGE_HEADER } from "@useyolo/core";
+import { language, t } from "./i18n.js";
 import { requestJson } from "./network.js";
 import { state } from "./state.js";
 import { readStoredJson, writeStoredJson } from "./stored.js";
@@ -8,7 +8,8 @@ import { readStoredJson, writeStoredJson } from "./stored.js";
 // (Agent Note 2026-10-07-v1-http-api). Every call carries the device credential
 // this browser got when it was paired (pairing.js); a 401 means the owner
 // removed the device, so it pairs again. Every call also names the client
-// protocol this page speaks (Agent Note 2026-10-19-client-protocol).
+// protocol this page speaks (Agent Note 2026-10-19-client-protocol) and the
+// language it shows.
 
 const STORAGE_KEY = "yolo.device";
 let credential = load();
@@ -54,7 +55,7 @@ export class ApiError extends Error {
 }
 
 export function authHeaders(extra = {}) {
-  const headers = { ...extra, [CLIENT_PROTOCOL_HEADER]: String(CLIENT_PROTOCOL) };
+  const headers = { ...extra, [CLIENT_PROTOCOL_HEADER]: String(CLIENT_PROTOCOL), [LANGUAGE_HEADER]: language() };
   return credential ? { ...headers, Authorization: `Bearer ${credential.token}` } : headers;
 }
 

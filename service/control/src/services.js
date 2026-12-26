@@ -664,13 +664,14 @@ export function createServices({
     // metadata plugin matched it to (the owner's own match first; Agent Note
     // 2026-10-25-metadata-plugins), its tracks, the user's progress from
     // Yolo's history (else the source's own record), and the cover Yolo
-    // knows from what plays or from history.
-    async item({ itemId } = {}) {
+    // knows from what plays or from history. `language` is the one the
+    // asking screen shows; without it the work is in the node's.
+    async item({ itemId, language = null } = {}) {
       const target = await insightTarget(itemId);
       const key = target.item.id;
       const match = await getItemMatch(db, userId, key);
       const [details, tracks, entry] = await Promise.all([
-        node.get("/internal/v1/details", { ...sourceQuery(target.source), ...(match ? { match: JSON.stringify(match) } : {}) }, { timeoutMs: METADATA_TIMEOUT_MS }),
+        node.get("/internal/v1/details", { ...sourceQuery(target.source), ...(match ? { match: JSON.stringify(match) } : {}), ...(language ? { language } : {}) }, { timeoutMs: METADATA_TIMEOUT_MS }),
         node.get("/internal/v1/tracks", sourceQuery(target.source), { timeoutMs: METADATA_TIMEOUT_MS }).catch(() => null),
         historyStore.getHistoryEntry(db, target.playing?.profile && target.playing.profile.id !== OWNER_PROFILE
           ? { userId, profileId: target.playing.profile.id } : await viewer(), key),

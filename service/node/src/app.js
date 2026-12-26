@@ -326,7 +326,7 @@ export function createNodeApp({
   v1.get("/details", async (c) => {
     const source = sources.require(sourceQuery(c));
     const own = await sources.details(source);
-    return c.json(metadata ? await metadata.details(source, own, { match: matchQuery(c) }) : own);
+    return c.json(metadata ? await metadata.details(source, own, { match: matchQuery(c), language: c.req.query("language") || null }) : own);
   });
   v1.get("/metadata/search", async (c) => c.json(metadata
     ? await metadata.search({ query: c.req.query("q"), kind: c.req.query("kind") || null, year: c.req.query("year") || null, limit: c.req.query("limit") })

@@ -70,6 +70,7 @@ final class Language {
 
   private func apply() {
     shown = ScreenLanguage.resolve(chosen: chosen, account: account, preferred: Locale.preferredLanguages)
+    ShownLanguage.tag = shown.rawValue
     // The language with this device's region, for how dates are written.
     let region = Locale.current.region.map { "-\($0.identifier)" } ?? ""
     locale = Locale(identifier: shown.rawValue + region)

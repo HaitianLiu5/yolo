@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import { isUnmatched, mergeDetails, normalizeDetails, parseReleaseTitle, sourceKey, withPhotos, WORK_KINDS, workTitle, YoloError } from "@useyolo/core";
+import { inLanguage, isUnmatched, mergeDetails, normalizeDetails, parseReleaseTitle, sourceKey, withPhotos, WORK_KINDS, workTitle, YoloError } from "@useyolo/core";
 
 // The node's metadata (Agent Note 2026-10-25-metadata-plugins). Metadata
 // plugins say what an item is and describe that work; this module asks them.
@@ -207,14 +207,15 @@ function identityFrom(answer) {
 // The work's details from the plugins that matched, earliest first: for each
 // field, the earliest plugin that has it wins; a later plugin still gives the
 // photos of people the earlier one named without one.
-function byLoadOrder(list) {
-  const out = {};
+function byLoadOrder(list, language = null) {
+  let out = {};
   for (const details of list) {
     for (const [key, value] of Object.entries(details)) {
       if (out[key] === undefined) out[key] = value;
       else if (key === "series" || key === "ids" || key === "show") out[key] = { ...value, ...out[key] };
       else if (key === "people") out.people = withPhotos(out.people, value);
     }
+    out = inLanguage(out, details, language);
   }
   return out;
 }
@@ -251,16 +252,21 @@ export function createMetadata({
     return { details: normalizeDetails(copy), attribution };
   }
 
-  const lookupKey = (plugin, found) => `${plugin}\n${found.id}\n${found.season ?? ""}\n${found.episode ?? ""}\n${language}`;
+  // The language to ask the databases in for a screen's: the node's own tag
+  // when it is the same language, so zh-Hans and zh-CN share what is kept.
+  const base = (tag) => String(tag).split("-")[0].toLowerCase();
+  const askedIn = (tag) => (tag && base(tag) !== base(language) ? tag : language);
 
-  async function lookup(plugin, found, itemKey) {
+  const lookupKey = (plugin, found, asked) => `${plugin}\n${found.id}\n${found.season ?? ""}\n${found.episode ?? ""}\n${asked}`;
+
+  async function lookup(plugin, found, itemKey, asked = language) {
     const entry = registry.get(plugin);
     if (!entry?.impl.lookup) return { details: {}, attribution: null };
-    const key = lookupKey(plugin, found);
+    const key = lookupKey(plugin, found, asked);
     let raw = cache.get("lookup", key, { format: LOOKUP_FORMAT });
     if (!raw) {
       try {
-        raw = (await entry.impl.lookup(found, { language })) ?? {};
+        raw = (await entry.impl.lookup(found, { language: asked })) ?? {};
         cache.set("lookup", key, raw, LOOKUP_MS, LOOKUP_FORMAT);
       } catch (error) {
         // What it said before is better than nothing while it is away.
@@ -399,15 +405,17 @@ export function createMetadata({
 
   // An item's metadata from its cache entry: { details, from, match } or
   // null. `cachedOnly` asks no plugin: it takes what the cache has, however
-  // old, with `stale` when some of it should be looked up again.
-  async function build(entry, itemKey, { cachedOnly = false } = {}) {
+  // old, with `stale` when some of it should be looked up again. `shown` is
+  // the language of the screen it is for, or null.
+  async function build(entry, itemKey, { cachedOnly = false, shown = null } = {}) {
     if (!entry) return null;
+    const asked = askedIn(shown);
     if (entry.applied.length) {
       const looked = [];
       let stale = false;
       for (const found of entry.applied) {
         if (cachedOnly) {
-          const key = lookupKey(found.plugin, found);
+          const key = lookupKey(found.plugin, found, asked);
           const fresh = cache.get("lookup", key, { format: LOOKUP_FORMAT });
           const raw = fresh ?? cache.get("lookup", key, { stale: true });
           if (!fresh) stale = true;
@@ -416,7 +424,7 @@ export function createMetadata({
         } else {
           // One database that fails or is slow costs only its own fields.
           try {
-            looked.push(await lookup(found.plugin, found, itemKey));
+            looked.push(await lookup(found.plugin, found, itemKey, asked));
           } catch (error) {
             logger.warn?.(`[metadata] ${found.plugin} could not describe ${itemKey}: ${message(error)}`);
           }
@@ -426,7 +434,7 @@ export function createMetadata({
       const [first] = entry.applied;
       const attributions = looked.map((one) => one.attribution).filter(Boolean);
       return {
-        details: byLoadOrder(looked.map((one) => one.details)),
+        details: byLoadOrder(looked.map((one) => one.details), shown),
         from: "records",
         ...(stale ? { stale } : {}),
         match: { plugin: first.plugin, id: first.id, confidence: first.confidence, origin: entry.origin ?? "auto", from: "records", ...(attributions.length ? { attributions } : {}) },
@@ -462,12 +470,12 @@ export function createMetadata({
   }
 
   // The owner's pinned match, or refusal, as the control plane passes it.
-  async function pinned(source, choice) {
+  async function pinned(source, choice, shown = null) {
     const key = sourceKey(source);
     if (choice.none) return { details: {}, from: null, match: { origin: "owner" } };
     const found = candidate(choice.plugin, choice.candidate);
     if (!found || !registry.has(found.plugin)) return null;
-    const { details, attribution } = await lookup(found.plugin, found, key);
+    const { details, attribution } = await lookup(found.plugin, found, key, askedIn(shown));
     return { details, from: "records", match: { plugin: found.plugin, id: found.id, confidence: 1, origin: "owner", from: "records", ...(attribution ? { attributions: [attribution] } : {}) } };
   }
 
@@ -522,15 +530,17 @@ export function createMetadata({
     /**
      * An item's details, its source's merged with the work it was matched
      * to. `match` is the owner's choice for the item: { plugin, candidate }
-     * or { none: true }. Waits for an identification up to 17 seconds.
+     * or { none: true }. `language` is the one the screen shows: the work's
+     * words in it replace the source's in another. Waits for an
+     * identification up to 17 seconds.
      */
-    async details(source, own, { match = null, waitMs = DETAILS_WAIT_MS } = {}) {
+    async details(source, own, { match = null, language: shown = null, waitMs = DETAILS_WAIT_MS } = {}) {
       if (!registry.list().length) return own;
       let metadata = null;
       try {
-        if (match) metadata = await pinned(source, match);
+        if (match) metadata = await pinned(source, match, shown);
         else {
-          const work = resolve(source, own).then((entry) => build(entry, sourceKey(source)));
+          const work = resolve(source, own).then((entry) => build(entry, sourceKey(source), { shown }));
           const result = await Promise.race([work, timeout(waitMs)]);
           if (result === timeout.expired) work.catch(() => {});
           else metadata = result;
@@ -538,7 +548,7 @@ export function createMetadata({
       } catch (error) {
         logger.warn?.(`[metadata] ${sourceKey(source)}: ${message(error)}`);
       }
-      const merged = metadata ? mergeDetails(own, metadata) : own;
+      const merged = metadata ? mergeDetails(own, metadata, { language: shown }) : own;
       return own.partial ? { ...merged, partial: true } : merged;
     },
 

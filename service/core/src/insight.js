@@ -411,6 +411,81 @@ export function withPhotos(people, from) {
   });
 }
 
+const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
+
+// Whether `value` is written for someone who reads `language`, by its script:
+// enough to tell a translation from a title a database had none for. Only
+// the languages a screen can show are judged; for others nothing is.
+function writtenIn(value, language) {
+  const words = String(value ?? "");
+  const base = String(language ?? "").split("-")[0].toLowerCase();
+  if (base === "zh") return /\p{Script=Han}/u.test(words) && !/[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(words);
+  if (base === "en") return /\p{Script=Latin}/u.test(words) && !CJK.test(words);
+  return false;
+}
+
+// What a database calls an episode it has no name for in a language.
+const NUMBERED_EPISODE = /^(第\s*\d+\s*[集话話回]|episode\s+\d+)$/i;
+
+/**
+ * `details` in `language` where `work`, the same work as a database
+ * describes it, has the words: titles, synopses, genres, and people's names.
+ * What is already in that language stays, and so does what `work` has no
+ * translation of, so nothing is lost (Agent Note 2026-10-25-metadata-plugins).
+ */
+export function inLanguage(details, work, language) {
+  if (!language || !details || !work) return details;
+  const reads = (value) => writtenIn(value, language);
+  const pick = (own, other) => (other && !reads(own) && reads(other) ? other : own);
+  const out = { ...details };
+  const set = (target, key, value) => {
+    if (value !== undefined && value !== null) target[key] = value;
+  };
+  if (details.series && work.series) {
+    const episodeTitle = NUMBERED_EPISODE.test(work.series.episodeTitle ?? "") && details.series.episodeTitle ? null : work.series.episodeTitle;
+    out.series = { ...details.series };
+    set(out.series, "title", pick(details.series.title, work.series.title));
+    set(out.series, "episodeTitle", pick(details.series.episodeTitle, episodeTitle));
+  }
+  if (details.show && work.show) {
+    out.show = { ...details.show };
+    set(out.show, "title", pick(details.show.title, work.show.title));
+    set(out.show, "description", pick(details.show.description, work.show.description));
+  }
+  // A library titles an episode with its show and number (workTitle()).
+  if (details.series && details.title === workTitle(details)) set(out, "title", workTitle(out));
+  else if (details.kind === work.kind && !(NUMBERED_EPISODE.test(work.title ?? "") && details.title)) set(out, "title", pick(details.title, work.title));
+  if (details.kind === work.kind) set(out, "description", pick(details.description, work.description));
+  if (work.genres?.some(reads) && !details.genres?.some(reads)) out.genres = work.genres;
+  const people = peopleInLanguage(details.people, work.people, { reads, pick });
+  if (people) out.people = people;
+  return out;
+}
+
+// A person the work knows by either name takes its name for them; when it
+// knows none of them, as with names in a script it does not give, and they
+// are all in another language, its own list stands in.
+function peopleInLanguage(own, work, { reads, pick }) {
+  if (!own?.length || !work?.length) return own;
+  const known = new Map();
+  for (const person of work) for (const name of personNames(person)) if (!known.has(name)) known.set(name, person);
+  let matched = false;
+  const people = own.map((person) => {
+    const other = personNames(person).map((name) => known.get(name)).find(Boolean);
+    if (!other) return person;
+    matched = true;
+    const name = pick(person.name, other.name);
+    const character = pick(person.character, other.character);
+    return {
+      ...person, name,
+      ...(name !== person.name ? { originalName: person.originalName ?? person.name } : {}),
+      ...(character ? { character } : {}),
+    };
+  });
+  if (matched || own.some((person) => person.role === "channel" || reads(person.name)) || !work.some((person) => reads(person.name))) return people;
+  return work;
+}
+
 /**
  * The source's details with the metadata of the work an item was matched to
  * (Agent Note 2026-10-25-metadata-plugins, "Merging with the source"), both
@@ -421,9 +496,10 @@ export function withPhotos(people, from) {
  * work keeps every field it has and gains the rest; an upload takes the
  * work's fields and keeps its own under `upload`; an identity alone changes
  * only the names. The copy's own fields (duration, url, stats, progress) are
- * always the source's.
+ * always the source's. With `language`, the one a screen shows, the work's
+ * words in it replace a source's in another (inLanguage()).
  */
-export function mergeDetails(source, metadata) {
+export function mergeDetails(source, metadata, { language = null } = {}) {
   const own = source && typeof source === "object" ? source : {};
   if (!metadata || typeof metadata !== "object") return own;
   const work = metadata.details && typeof metadata.details === "object" ? metadata.details : {};
@@ -438,6 +514,7 @@ export function mergeDetails(source, metadata) {
     }
     merged.people = withPhotos(merged.people, work.people);
     if (!has(merged.people)) delete merged.people;
+    Object.assign(merged, inLanguage(merged, work, language));
   } else if (work.kind === "episode" || work.kind === "movie") {
     const channel = (own.people ?? []).find((person) => person.role === "channel")?.name;
     const kept = { title: own.title, description: own.description, channel, date: own.date, url: own.url, stats: own.stats };
