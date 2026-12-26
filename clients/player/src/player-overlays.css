@@ -82,6 +82,15 @@
   opacity: 1;
 }
 
+/* A wide picture fills a wide screen, whatever the window's exact shape.
+   A tall poster, or a phone held upright, would lose most of the picture,
+   so there it shows whole. */
+@media (orientation: landscape) {
+  #loading-poster img.wide {
+    object-fit: cover;
+  }
+}
+
 /* The <video> element draws nothing before its first frame, so it lies over
    the poster and is never covered while it loads and seeks. */
 #player-container video[data-engine="native"] {
