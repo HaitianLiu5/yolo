@@ -1,6 +1,5 @@
 /* Global utility */
 .hidden { display: none !important; }
-.browse-section.offered-above, .browse-card.offered-above { display: none; }
 
 :root {
   /* Tesla-tinted dark palette — cool undertone */
@@ -5361,12 +5360,6 @@ dialog.picker {
 }
 
 /* --- Every screen's session (Agent Note 2026-10-31-screen-sessions) ------ */
-
-.takeover-handed {
-  margin: calc(-1 * var(--space-2)) var(--gutter) var(--space-2);
-  color: var(--text-secondary);
-  font-size: var(--fs-meta);
-}
 
 .np-profile {
   margin-left: var(--space-2);

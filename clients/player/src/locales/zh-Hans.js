@@ -389,7 +389,6 @@ export default {
   "About this video": "关于这个视频",
   "Home": "主页",
   "That did not go through: {message}": "操作没有成功：{message}",
-  "Continue from another screen": "从其他屏幕继续",
   "Continue here": "在这里继续",
   "Continue {title} here": "在这里继续播放 {title}",
   "Continued on {device}": "已在 {device} 上继续",

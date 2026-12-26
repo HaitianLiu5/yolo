@@ -41,7 +41,7 @@ Status: implemented
 
 另一块屏幕上有会话在用，或者这块屏幕自己的会话用返回键离开了、或被别处接着播了时，首页显示正在播放栏（[`remote.js`](../../../../clients/player/src/remote.js)）。它一次控制一个会话：先是这块屏幕自己离开或被接走的会话，否则是最新的另一个在用会话，或者用户本人选的那个。它显示条目、「Playing on」哪块屏幕（或「Continued on」接走这个会话的屏幕）、会话的档案（不是这块屏幕的默认档案时）、根据 Hub 的 `position` 和 `positionAt` 推算的进度线、后退 10 秒、播放/暂停和下一个，每条命令都带上会话的 `deviceId`。它的面板列出每个会话，这个浏览器能播放时每个都带 **Continue here**（在这里继续），然后是 **Move to**（移到）其他能播放的屏幕，用 `PUT /v1/playback/device` `{ deviceId, from }` 移动所控制的会话；被以 `screen_busy` 拒绝时问「Play there instead?」，确认后带 `replace: true`。把被接走的会话拿回来，在正在播放栏上点一下即可。所有命令都用这台设备的凭据走 `/v1`；正在播放栏只读取 Hub 的 `state`、`queue` 和 `devices` 广播，从不回应它们（[Hub](../architecture/2026-10-07-hub-and-realtime-channel.zh.md)）。
 
-首页顶部的 **Continue from another screen**（从另一块屏幕继续）列出最多三个其他屏幕的会话：属于用户本人的档案或这块屏幕的默认档案、条目还没看完、新的在前，也包括离线屏幕的，比如停着的车的；点一下就带着整个上下文在这里接着播，另一块屏幕暂停。屏幕先于历史条目，用 `POST /v1/playback/warm` 请求预热第一张卡片的条目和它的位置，所以点下去和点一个预热过的历史条目一样快。遥控器没有这张卡片。会话被另一块屏幕接走的播放器回到首页，重新打开的页面也不续播它（[`resume-decision.js`](../../../../clients/player/src/resume-decision.js)）。
+**Continue Watching**（继续观看）是一行，列出最近在任何屏幕上看过的条目，最近看的排最前。条目停在或正在另一块屏幕上播放时（也包括停着的车），卡片写出那块屏幕的名字；点一下就带着整个上下文在这里接着播，另一块屏幕暂停（[每屏会话](../architecture/2026-10-31-screen-sessions.zh.md#continue-here)）。屏幕用 `POST /v1/playback/warm` 请求预热这一行的前三个条目，另一块屏幕的从它的位置预热，所以点下去开始得更快。遥控器只有历史。会话被另一块屏幕接走的播放器回到首页，重新打开的页面也不续播它（[`resume-decision.js`](../../../../clients/player/src/resume-decision.js)）。
 
 这块屏幕的会话（`hub`）、其他每块屏幕的会话（`sessions`，按设备 id）、这块屏幕的队列和播放列表，无论来自广播、welcome、首页加载，还是这块屏幕自己改动后的回应，都写进同一个地方（[`store.js`](../../../../clients/player/src/store.js)）；由它重绘每个显示这些内容的界面（队列和播放列表两行、正在播放栏、继续卡片、播放器的上一个和下一个），判断上一个和下一个有没有地方可去，并说明哪些会话在用（`inUse()`）、哪些可以接着播（`continueCandidates()`）。
 
