@@ -2,6 +2,30 @@
 
 Each release of Yolo has one section here, newest first. The prose says what changed for an owner; the `yolo-upgrade` block is what `npm run yolo -- upgrade` reads before it asks the owner for approval: the internal protocol, the D1 migrations the release adds, new Worker secrets and node settings, new Cloudflare resources, whether the node restarts, whether a rollback needs the database restored, and the actions only a person can take. The format and the release procedure are in [versions and releases](.agents/notes/implemented/process/2026-10-13-versions-and-releases.md).
 
+## v0.18.3 (2026-12-26)
+
+The details page says who is in it, with their photos, in the screen's own language.
+
+- **Cast photos on the iPhone and iPad**, which drew only initials. The web player draws initials where there is no photo, instead of a film icon.
+- **More of a library's cast has a photo.** A library that names people in English now finds the photos a database keeps under their Chinese names. An item looked up before the upgrade gains them within a week, as its cached lookup is renewed.
+- **Genres and jobs in Chinese** on a screen that shows Chinese, whoever named them in English, and an anime's genres no longer list years, countries, and people.
+- **A Plex audio track without a language** shows what is known of it, such as "AAC Stereo", not "Unknown (AAC Stereo)".
+- **On the iPhone and iPad** a web video's channel has its own line instead of a place in the cast, and the databases' notices show, as on the web.
+- **Upgrade order** is the usual one. There is no migration, and the protocols are unchanged. **Rollback** is the code alone.
+
+```yolo-upgrade
+{
+  "protocol": 1,
+  "migrations": [],
+  "secrets": [],
+  "settings": [],
+  "resources": [],
+  "node": "restart",
+  "rollback": "code",
+  "human": []
+}
+```
+
 ## v0.18.2 (2026-12-26)
 
 Adaptive quality follows one set of rules on the web and in the Apple apps, and code that several places had copied now lives once.
