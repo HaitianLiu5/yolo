@@ -101,13 +101,13 @@
       <h2>What each app sends.</h2>
       <h3>The player, in a car or any browser</h3>
       <dl class="rows">
-        <div><dt>To your server</dt><dd>Requests to browse, search, and play; playback reports (position, state, errors); the credential it received when paired; and the diagnostics above, including the browser's user agent, screen size, and media capabilities, so the right stream is chosen. Each request also names the language the player shows, so titles and synopses come back in it; your server does not store it.</dd></div>
+        <div><dt>To your server</dt><dd>Requests to browse, search, and play; playback reports (position, state, errors, and how fast its connection to your node is); the credential it received when paired; and the diagnostics above, including the browser's user agent, screen size, and media capabilities, so the right stream is chosen. Each request also names the language the player shows, so titles and synopses come back in it; your server does not store it.</dd></div>
         <div><dt>To your media node</dt><dd>Requests for video and subtitles, on your home network or by its remote address.</dd></div>
         <div><dt>On the device</dt><dd>Its credential and display preferences, in the browser's local storage. A language you chose here is also kept in a cookie, which goes to your server with each request so its sign-in and pairing pages show in that language. Your server reads it and does not store it.</dd></div>
       </dl>
       <h3>Yolo&nbsp;TV</h3>
       <dl class="rows">
-        <div><dt>To your server and node</dt><dd>The same browsing, playback, and progress requests, with the language the app shows. No diagnostics or analytics of its own. Every picture, subtitle, and video comes from your own server and node.</dd></div>
+        <div><dt>To your server and node</dt><dd>The same browsing and progress requests and playback reports, with the language the app shows. No diagnostics or analytics of its own. Every picture, subtitle, and video comes from your own server and node.</dd></div>
         <div><dt>On the device</dt><dd>Your server's address and its credential, in the Apple&nbsp;TV's Keychain.</dd></div>
       </dl>
       <h3>Yolo for iPhone and iPad</h3>

@@ -325,6 +325,8 @@ export function createQualityController({ now = () => Date.now(), policy = QUALI
         videoKbps: positive(profile?.videoKbps),
         audioKbps: positive(profile?.audioKbps) || policy.defaultAudioKbps,
         isLive: Boolean(isLive),
+        // The source's own video: no higher cap brings a better one.
+        original: profile?.original === true,
         startedAt: now(),
       };
       // The source had nothing lower: do not ask again for this item.
@@ -438,7 +440,7 @@ export function createQualityController({ now = () => Date.now(), policy = QUALI
       }
 
       // --- Up now, eagerly: a stream far below what the link carries -------
-      const fast = eager && !stallsOnly && !adaptive && !stream.isLive && !stale && !buffering && cap != null
+      const fast = eager && !stallsOnly && !adaptive && !stream.isLive && !stream.original && !stale && !buffering && cap != null
         && samples >= policy.upMinSamples && buffered >= policy.eagerBufferSeconds
         && stream.videoKbps >= cap * policy.eagerFilledShare
         && eagerSteps < policy.eagerPerItem && t - lastDownAt >= policy.eagerAfterDownMs;

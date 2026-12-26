@@ -459,6 +459,7 @@ const mediaPaths = createMediaPaths({
   send: (message) => realtime.send(message),
   record: recordDeviceEvent,
   onChange: () => settings.pathsChanged(),
+  playing: () => Boolean(state.player),
   // The car plays away from home: no home network unless the owner turns it on.
   lanByDefault: () => !(mode.car || mode.fingerprint.tesla),
 });

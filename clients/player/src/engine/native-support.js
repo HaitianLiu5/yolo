@@ -26,7 +26,8 @@ const GECKO_QUIET_ABOVE = 4;
 const NATIVE_CODEC_PROBES = Object.freeze({
   video: Object.freeze([
     ["avc1", 'video/mp4; codecs="avc1.640028"'],
-    ["hvc1", 'video/mp4; codecs="hvc1.1.6.L120.90"'],
+    // Main 10 at 2160p, which most HEVC is and a source counts on.
+    ["hvc1", 'video/mp4; codecs="hvc1.2.4.L153.B0"'],
     ["vp09", 'video/mp4; codecs="vp09.00.40.08"'],
     ["av01", 'video/mp4; codecs="av01.0.08M.08"'],
   ]),
