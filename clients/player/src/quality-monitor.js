@@ -161,3 +161,34 @@ async function stepDown(player, decision, sample) {
     logPlayerEvent("quality_change_failed", { error: error?.message || String(error), code: error?.code || null });
   }
 }
+
+// The owner chose a quality in the player's menu: a stream of the item at it,
+// from where playback is, and Yolo starts this screen's next streams on the
+// path there. Auto asks for nothing. A refusal leaves the choice as it was.
+export async function chooseQuality(cap) {
+  await change;
+  const before = quality.chosen;
+  quality.choose(cap);
+  const player = state.player;
+  const playing = state.sessionId;
+  logPlayerEvent("quality_chosen", { maxVideoKbps: cap ?? null, auto: cap === undefined });
+  if (cap === undefined || !player || !state.source || !playing) return;
+  const asked = requestStream(() => {
+    if (state.sessionId !== playing || state.player !== player) return null;
+    return buildFreshPlaybackSessionRequest({ meta: { source: state.source, sessionId: replacedStream() } }, fromPlayer.position(player), {
+      autoplay: state.playbackIntent === "playing",
+      reason: "quality",
+      maxVideoKbps: cap,
+      keepRate: true,
+    })?.body ?? null;
+  }, { label: "Quality", reason: "quality" });
+  change = asked.catch(() => {}).finally(() => {
+    change = null;
+  });
+  try {
+    await asked;
+  } catch (error) {
+    quality.choose(before);
+    throw error;
+  }
+}
