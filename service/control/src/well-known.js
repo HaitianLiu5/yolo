@@ -1,5 +1,5 @@
 import { CLIENT_PROTOCOLS, errorBody, NODE_PROTOCOL, toYoloError, verifyOperatorRequest, YoloError } from "@useyolo/core";
-import { presentLan, readLanState } from "./edge/lan.js";
+import { presentLan, readLanState, readTailnetState } from "./edge/lan.js";
 import { presentWan, readWanState } from "./edge/wan.js";
 import { ownerRelayMode, remoteWanted } from "./store/media-settings.js";
 import { countPasskeys } from "./store/users.js";
@@ -52,10 +52,11 @@ async function probeNode(node) {
 
 // `usage(userId)` is the owner's Hub's mediaUsage(), or null.
 async function mediaState(env, usage) {
-  const [lan, wan, remote, owner] = await Promise.all([
-    readLanState(env.OAUTH_KV), readWanState(env.OAUTH_KV), remoteWanted(env.DB), ownerRelayMode(env.DB),
+  const [lan, tailnet, wan, remote, owner] = await Promise.all([
+    readLanState(env.OAUTH_KV), readTailnetState(env.OAUTH_KV), readWanState(env.OAUTH_KV), remoteWanted(env.DB), ownerRelayMode(env.DB),
   ]);
   const { status: lanStatus, error: lanError } = presentLan(lan, env);
+  const { status: tailnetStatus, error: tailnetError } = presentLan(tailnet, env);
   const { status: wanStatus, reason, error: wanError, origin, mapping } = presentWan(wan, env, { remote });
   const relayMode = owner?.relayMode ?? "auto";
   const streams = owner ? (await Promise.resolve().then(() => usage(owner.userId)).catch(() => null))?.streams ?? null : null;
@@ -65,6 +66,7 @@ async function mediaState(env, usage) {
     relayMode,
     streams,
     lan: { status: lanStatus, error: lanError },
+    tailnet: { status: tailnetStatus, error: tailnetError },
     remote: {
       status: wanStatus, origin, reason, error: wanError,
       forward: mapping ? { port: mapping.externalPort ?? mapping.requestedPort ?? wan?.listener?.port ?? null, address: wan?.listener?.address ?? null, internalPort: wan?.listener?.port ?? null, gateway: mapping.gateway ?? null, method: mapping.method ?? null, error: mapping.error ?? null } : null,

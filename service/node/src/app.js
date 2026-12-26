@@ -162,8 +162,8 @@ const json = async (c) => {
 const MIN_VIDEO_KBPS = 200;
 
 // The bitrate a stream may use: the node's ceiling for its media path
-// (LAN_MAX_VIDEO_KBPS on the LAN path, WAN_MAX_VIDEO_KBPS on remote direct
-// play, STREAM_MAX_VIDEO_BITRATE_KBPS on the relay through Cloudflare),
+// (LAN_MAX_VIDEO_KBPS on the LAN path, TAILNET_MAX_VIDEO_KBPS on the
+// tailnet, WAN_MAX_VIDEO_KBPS on remote direct play, STREAM_MAX_VIDEO_BITRATE_KBPS on the relay through Cloudflare),
 // lowered by the device's adaptive-quality cap when the Hub passes one
 // (Agent Note 2026-10-11-adaptive-quality).
 function effectiveLimits(requested, ceilingKbps) {
@@ -174,13 +174,13 @@ function effectiveLimits(requested, ceilingKbps) {
   return { maxVideoKbps, ceilingKbps, capped: maxVideoKbps < ceilingKbps };
 }
 
-// `lan` and `wan` are the media listeners (lan.js, wan.js), or null on a
+// `lan`, `tailnet`, and `wan` are the media listeners (lan.js, tailnet.js, wan.js), or null on a
 // node without them.
 // `comments` is the node's comment store (comments.js), which the media
 // pipeline shares. `metadataCacheDir` keeps identifications and lookups
 // (metadata.js), in `metadataLanguage`.
 export function createNodeApp({
-  secret, plugins, media, lan = null, wan = null, ownerCodes = createOwnerCodes(), startedAt = Date.now(), frames = null,
+  secret, plugins, media, lan = null, tailnet = null, wan = null, ownerCodes = createOwnerCodes(), startedAt = Date.now(), frames = null,
   comments = createCommentStore({ sources: plugins.sources }), metadataCacheDir = null, metadataLanguage = "en", logger = console,
   pluginManager = null, feed = createFeed({ sources: plugins.sources, logger }),
 }) {
@@ -201,15 +201,14 @@ export function createNodeApp({
 
   // What a play asks of a source: the device's capabilities, and the limits
   // of the media path it gets. `path` asks for a media path (Agent Note
-  // 2026-10-13-media-off-the-worker): "lan" or "wan" applies only while that
+  // 2026-10-13-media-off-the-worker): a direct one applies only while its
   // listener serves, and the stream then says the listener's origin;
   // anything else is the relay. A source plugin sees `network` "lan" on the
   // LAN path and "tunnel" on every other.
+  const listeners = { lan, tailnet, wan };
   function playRequest({ capabilities, viewport = null, reason = "play", tracks = {}, limits = null, path: asked = "relay" }) {
-    const listeners = { lan, wan };
-    const path = (asked === "lan" || asked === "wan") && listeners[asked]?.ready() ? asked : "relay";
-    const ceilings = { lan: lan?.maxVideoKbps, wan: wan?.maxVideoKbps, relay: ceilingKbps };
-    const applied = effectiveLimits(limits, ceilings[path] ?? ceilingKbps);
+    const path = Object.hasOwn(listeners, asked) && listeners[asked]?.ready() ? asked : "relay";
+    const applied = effectiveLimits(limits, listeners[path]?.maxVideoKbps ?? ceilingKbps);
     return { capabilities: normalizeCapabilities(capabilities), viewport, reason, tracks, limits: applied, network: path === "lan" ? "lan" : "tunnel", path };
   }
 
@@ -219,7 +218,6 @@ export function createNodeApp({
   async function openMedia({ sessionId, mediaToken, source, capabilities, viewport = null, startTime = null, reason = "play", tracks = {}, limits = null, path: asked = "relay", share = null, replaces = null }) {
     if (!media) throw new YoloError("resolve_failed", "This node has no media pipeline");
     if (share) media.admitShare({ share, replaces, sessionId });
-    const listeners = { lan, wan };
     const request = playRequest({ capabilities, viewport, reason, tracks, limits, path: asked });
     const { path, limits: applied } = request;
     const descriptor = await sources.prepare(source, {
@@ -264,6 +262,7 @@ export function createNodeApp({
       ...(plugins.models ? { models: await plugins.models.status() } : {}),
       ...(metadata?.available() ? { metadata: await metadata.status() } : {}),
       lan: lan ? lan.status() : null,
+      tailnet: tailnet ? tailnet.status() : null,
       wan: wan ? wan.status() : null,
       egress: egress?.status() ?? null,
     });
@@ -279,6 +278,17 @@ export function createNodeApp({
   };
   v1.put("/lan", async (c) => c.json(await requireLan().configure(await json(c))));
   v1.put("/lan/certificate", async (c) => c.json(await requireLan().install(await json(c))));
+
+  // --- Tailnet listener (Agent Note 2026-12-26-tailnet-direct-play) --------
+  // The same on the machine's Tailscale address. The control plane reads the
+  // status first: `address: null` without Tailscale, and it names nothing.
+  const requireTailnet = () => {
+    if (!tailnet) throw new YoloError("not_found", "This node has no tailnet listener");
+    return tailnet;
+  };
+  v1.get("/tailnet", (c) => c.json(requireTailnet().status()));
+  v1.put("/tailnet", async (c) => c.json(await requireTailnet().configure(await json(c))));
+  v1.put("/tailnet/certificate", async (c) => c.json(await requireTailnet().install(await json(c))));
 
   // --- Remote listener (Agent Note 2026-10-13-media-off-the-worker) --------
   // The same for the remote name, with `enabled`: the owner's remote access

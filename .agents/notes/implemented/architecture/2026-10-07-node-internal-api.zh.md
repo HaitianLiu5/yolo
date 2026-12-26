@@ -46,6 +46,7 @@ Status: implemented
 | POST | `/internal/v1/owner-code/verify`、`/consume` | 用户本人的配对码（[passkey 登录](2026-10-08-passkey-owner-sign-in.zh.md)） |
 | PUT | `/internal/v1/lan` | `{ name, allowOrigin }` → 局域网监听端口的状态和 `csr`，即用节点自己的私钥为 `name` 生成的证书请求 |
 | PUT | `/internal/v1/lan/certificate` | `{ name, chain }` → 状态：与节点私钥和 `name` 相符的证书链无需重启即被装上 |
+| GET、PUT | `/internal/v1/tailnet`、`/internal/v1/tailnet/certificate`（PUT） | 对机器 Tailscale 地址上的监听端口做同样的事（[Tailnet 直连](../feature/2026-12-26-tailnet-direct-play.zh.md)）；GET 回答它的状态，没有运行 Tailscale 时 `address` 为 null |
 | PUT | `/internal/v1/wan` | `{ name, allowOrigin, enabled }` → 远程监听端口的状态和 `csr`；`enabled: false`（用户本人关闭远程访问）会关闭监听端口并删除路由器映射（[媒体流离开 Worker](2026-10-13-media-off-the-worker.zh.md)）。没有域名时是 `{ certificate: "ip", allowOrigin, enabled, acmeDirectory }` → 状态，最多等这次调用发起的订单 20 秒：节点自己为家里的公网地址取得证书（[没有域名时的媒体](../feature/2026-10-13-no-domain-deployment.zh.md#media-without-a-domain)） |
 | PUT | `/internal/v1/wan/certificate` | `{ name, chain }` → 状态，与局域网监听端口相同 |
 | GET/HEAD | `/m/{token}/…` | 媒体流，只认路径里的媒体 token（[同源透传](2026-10-07-same-origin-media-passthrough.zh.md)），在局域网监听端口上也一样：`f/{n}` 文件或分片（字节范围、磁盘缓存）、`p/{n}.m3u8` 改写过的播放列表（`?at=` 用于直播回看）、`l/{n}/{seq}` 直播 DVR 分片、`dash/master.m3u8` 等分离音视频拼成的 HLS、`x/{file}` ffmpeg 输出，以及 `sub/{n}.vtt` 字幕 |

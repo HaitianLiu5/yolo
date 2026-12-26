@@ -1,12 +1,12 @@
 import { readMediaSettings } from "../store/media-settings.js";
 import { mediaDnsConfigured } from "./dns.js";
-import { lanWelcome, readLanState } from "./lan.js";
+import { lanWelcome, readLanState, readTailnetState } from "./lan.js";
 import { readWanState, wanCertificate, wanWelcome } from "./wan.js";
 
 // The media paths a device may use (Agent Note 2026-10-13-media-off-the-worker),
 // as the Hub's welcome carries them: `paths` lists the node's listeners whose
-// last check found them serving with a valid certificate (`lan`, then `wan`
-// once it was reached from outside), and `relayMode` the owner's mode for
+// last check found them serving with a valid certificate (`lan`, `tailnet`
+// while Tailscale runs on the node, then `wan` once it was reached from outside), and `relayMode` the owner's mode for
 // the relay through the Worker (auto, on, or off). For the Hub alone, not
 // the devices: `homeAddress`, the home's public address, against which the
 // Hub marks the `wan` entry `home: true` for a device that connects from
@@ -17,10 +17,12 @@ import { readWanState, wanCertificate, wanWelcome } from "./wan.js";
 // forward, for the refusal's fix.
 
 export async function mediaWelcome(env, userId, now = Date.now()) {
-  const [lan, wan, settings] = await Promise.all([readLanState(env.OAUTH_KV), readWanState(env.OAUTH_KV), readMediaSettings(env.DB, userId)]);
+  const [lan, tailnet, wan, settings] = await Promise.all([readLanState(env.OAUTH_KV), readTailnetState(env.OAUTH_KV), readWanState(env.OAUTH_KV), readMediaSettings(env.DB, userId)]);
   const paths = [];
   const lanPath = lanWelcome(lan, now);
   if (lanPath) paths.push({ path: "lan", ...lanPath });
+  const tailnetPath = lanWelcome(tailnet, now);
+  if (tailnetPath) paths.push({ path: "tailnet", ...tailnetPath });
   const wanPath = settings.remote ? wanWelcome(wan, now) : null;
   if (wanPath) paths.push({ path: "wan", ...wanPath });
   return {
@@ -115,9 +117,10 @@ export function unreachableRefusal({ probes = {}, paths = [], lanNeedsDomain = f
   const wan = has("wan") ? `remote direct play: ${found("wan")}`
     : remoteOn ? `remote direct play: ${REMOTE_PROBLEMS[remote.status] ?? "not ready"}`
       : "remote direct play: not set up (turn on remote access in Yolo's settings)";
+  const tailnet = has("tailnet") ? `Tailscale: ${found("tailnet")}; ` : "";
   const fixes = [{ action: "relay", text: "Turn the relay to Automatic in Settings › Media paths: media then goes through your Cloudflare account when no direct path works" }];
   if (!remoteOn) fixes.push({ action: "remote", text: "Turn on Remote direct play in Settings › Media paths: the node asks the router for its port itself" });
   else if (remote.status !== "cgnat") fixes.push(forwardFix(forward));
-  const reason = `This screen reaches no media path (${lan}; ${wan}), and the relay is off`;
+  const reason = `This screen reaches no media path (${lan}; ${tailnet}${wan}), and the relay is off`;
   return { message: `${reason}. ${fixes.map((fix) => fix.text).join(". Or: ")}.`, details: { relayMode: "off", reason, fixes } };
 }

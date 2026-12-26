@@ -19,6 +19,7 @@ Worker 承担控制：登录、片库目录、token、Hub 和 MCP。媒体从节
 | 路径 | `network` | 源（origin） | 能到达 |
 |---|---|---|---|
 | 局域网直连 | `lan` | `https://yolo-lan-<id>.<zone>:9443`，一条指向节点私有地址的仅 DNS 记录 | 家庭网络里的设备 |
+| Tailnet 直连 | `tailnet` | `https://yolo-tail-<id>.<zone>:9445`，一条指向节点 Tailscale 地址的仅 DNS 记录，在节点上运行着 Tailscale 时才有（[Tailnet 直连](../feature/2026-12-26-tailnet-direct-play.zh.md)） | 用户本人在同一个 tailnet 里的设备，不论在哪里 |
 | 远程直连 | `wan` | `https://yolo-wan-<id>.<zone>:<port>`，一条指向家里公网地址的仅 DNS 记录，经路由器的一个端口；没有域名时是 `https://<公网地址>:<port>`（[没有域名时的媒体](../feature/2026-10-13-no-domain-deployment.zh.md#media-without-a-domain)） | 互联网上任何设备，包括用 LTE 的车 |
 | 中转 | `relay` | `PUBLIC_ORIGIN`，经隧道和 Worker | 任何地方：没有直连路径可用时（`auto`，默认值）、作为最后一条路径（`on`），或者从不（`off`） |
 
@@ -29,10 +30,10 @@ Worker 承担控制：登录、片库目录、token、Hub 和 MCP。媒体从节
 [`clients/player/src/media-paths.js`](../../../../clients/player/src/media-paths.js) 为这块屏幕选择路径；两个引擎都播放流所指明的源（[两个引擎](2026-10-12-two-playback-engines.zh.md)）。
 
 - **发现。** Hub 的 `welcome` 带 `media: { paths: [{ path, origin, notAfter }], relayMode }`（[`service/control/src/edge/paths.js`](../../../../service/control/src/edge/paths.js)）：上次局域网检查发现监听端口在用有效证书提供服务时列出 `lan`；远程访问打开、且上次从外部检查到达了监听端口时列出 `wan`（没有域名时，则是节点以一张验证时已从外部到达它的证书、在当前地址下提供服务时）；以及这位用户的中转模式（[Hub 和实时通道](2026-10-07-hub-and-realtime-channel.zh.md)）；有这些模式之前的播放器读取的布尔值 `relay` 已不再发送。设备的实时连接来自家里的公网地址时，`wan` 条目带 `home: true`；没有域名的实例上，welcome 还带 `domain: false`，此时屏幕的局域网开关什么也找不到。welcome 列出的远程源变化时，Worker 让每个 Hub 给它已连接的屏幕发送 `media`，内容和它们的 welcome 一样（[`index.js`](../../../../service/control/src/index.js)）。
-- **顺序。** 先 `lan`，再 `wan`，最后 `relay`。设置里的「Home network」（家庭网络）开关仍然按屏幕控制 `lan`（[局域网直连播放](../feature/2026-10-12-lan-direct-play.zh.md)）；`wan` 解析到公网地址，不需要浏览器权限，也没有开关；只要模式不是 `off`，`relay` 就是候选，并且始终排在最后。
-- **探测。** 每个监听端口对 `GET /edge/probe` 回答 `{ ok, name, path }`。屏幕同时探测所有候选：收到 welcome 时、收到 Hub 的 `media` 消息时、浏览器发出 `online` 事件时、局域网开关变化时，以及一条流失败 30 秒后；`lan` 超时 2 秒，`wan` 超时 5 秒。它按顺序取第一个探测有回答的路径，对排在前面的路径只等到它的探测结束。Plex Web 测试直连的方式相同：并行测试，中转放在最后。播放请求只在值得的时候等这一轮探测：屏幕记住每个网络上一轮完整探测选中的路径（这里的网络指 welcome 列出的监听端口，以及 welcome 是否认定屏幕在家）。在那里成功过的直连路径，会等它的探测；没有直连成功过的网络，播放立即走中转；屏幕没见过的网络，最多等 1 秒，然后取已经回答的最好路径，没有就走中转。这一轮探测继续进行，下一条流用它找到的路径。中转为 `off` 时，播放会等这一轮探测结束。
+- **顺序。** 先 `lan`，再 `tailnet`，再 `wan`，最后 `relay`。设置里的「Home network」（家庭网络）开关仍然按屏幕控制 `lan`，也一并控制 `tailnet`（[局域网直连播放](../feature/2026-10-12-lan-direct-play.zh.md)）；`wan` 解析到公网地址，不需要浏览器权限，也没有开关；只要模式不是 `off`，`relay` 就是候选，并且始终排在最后。
+- **探测。** 每个监听端口对 `GET /edge/probe` 回答 `{ ok, name, path }`。屏幕同时探测所有候选：收到 welcome 时、收到 Hub 的 `media` 消息时、浏览器发出 `online` 事件时、局域网开关变化时，以及一条流失败 30 秒后；`lan` 超时 2 秒，`tailnet` 超时 4 秒，`wan` 超时 5 秒。它按顺序取第一个探测有回答的路径，对排在前面的路径只等到它的探测结束。Plex Web 测试直连的方式相同：并行测试，中转放在最后。播放请求只在值得的时候等这一轮探测：屏幕记住每个网络上一轮完整探测选中的路径（这里的网络指 welcome 列出的监听端口，以及 welcome 是否认定屏幕在家）。在那里成功过的直连路径，会等它的探测；没有直连成功过的网络，播放立即走中转；屏幕没见过的网络，最多等 1 秒，然后取已经回答的最好路径，没有就走中转。这一轮探测继续进行，下一条流用它找到的路径。中转为 `off` 时，播放会等这一轮探测结束。
 - **报告。** 选择变化时、每次 welcome 之后各一次，屏幕发送 `{ v: 1, type: "network", path, reason, probes }`，带上每次探测的结果（`ok`、`timeout`、`failed`、`off`、`certificate`、局域网的权限和重绑定结果，或 `http_<status>`）；什么都不通时 `path` 为 null。被标为 `home` 的屏幕还带 `hairpin`：它的 `wan` 探测有回答时为 `ok`，说明路由器能回环到自己的公网地址；没有回答时为 `failed`。它自己的播放请求带 `network: <path>`。Hub 按设备保存最新的路径和探测结果。它不认识的路径算作没有路径，中转没有关掉时由中转承载；0.5 之前中转的名字 `tunnel`，以及 0.5 之前的播放器发送的只带 `lan` 的报告，也是这样。
-- **流。** Hub 把路径传给 `prepare`。节点只在对应的监听端口正在提供服务时才走 `lan` 或 `wan`，否则走中转；它在流描述里返回实际走的路径和该监听端口的源。每条路径有自己的上限：`lan` 是 `LAN_MAX_VIDEO_KBPS`（默认 200,000），`wan` 是 `WAN_MAX_VIDEO_KBPS`（20,000），由家里的上行带宽送到一块屏幕，`relay` 是 `STREAM_MAX_VIDEO_BITRATE_KBPS`（4800），因为中继只是后备而保持较低；设备的[自适应上限](../feature/2026-10-11-adaptive-quality.zh.md)可以把其中任何一个再压低。来源插件看到的 `network` 在局域网直连时是 `lan`，其他路径都是 `tunnel`，路径的上限则作为 `limits.maxVideoKbps` 交给它，`<video>` 设备的 Plex 转码能承载多高的画面由它决定（[媒体管线](2026-10-11-node-media-pipeline.zh.md)）。
+- **流。** Hub 把路径传给 `prepare`。节点只在对应的监听端口正在提供服务时才走那条直连路径，否则走中转；它在流描述里返回实际走的路径和该监听端口的源。每条路径有自己的上限：`lan` 是 `LAN_MAX_VIDEO_KBPS`（默认 200,000），`tailnet` 是 `TAILNET_MAX_VIDEO_KBPS`（20,000），`wan` 是 `WAN_MAX_VIDEO_KBPS`（20,000），由家里的上行带宽送到一块屏幕，`relay` 是 `STREAM_MAX_VIDEO_BITRATE_KBPS`（4800），因为中继只是后备而保持较低；设备的[自适应上限](../feature/2026-10-11-adaptive-quality.zh.md)可以把其中任何一个再压低。来源插件看到的 `network` 在局域网直连时是 `lan`，其他路径都是 `tunnel`，路径的上限则作为 `limits.maxVideoKbps` 交给它，`<video>` 设备的 Plex 转码能承载多高的画面由它决定（[媒体管线](2026-10-11-node-media-pipeline.zh.md)）。
 - **没有路径。** 中转为 `auto` 或 `on` 时，上次报告没有找到任何路径的设备会走中转：它收到的 welcome 可能早于当前模式。中转为 `off` 时，对没有路径或者正走中转的设备，Hub 在节点做任何事之前就以 `media_unreachable` 拒绝。消息逐条列出每条路径、设备探测发现了什么，以及每种修复方法；它的 `details` 为屏幕带上同样的内容：`reason`，以及形如 `{ action, text }` 的 `fixes`，其中 `relay` 把中转设为 Automatic（自动），`remote` 打开远程访问，`forward` 是路由器上的步骤，带上节点最近一次报告的端口、节点地址和路由器地址。屏幕显示原因和修复方法，而不是一条光秃秃的错误，并带一个按钮：它借这个浏览器上用户本人的 passkey 会话把中转设为 Automatic，或者打开设置去登录（在车里，则显示在手机上打开设置的那个码），然后重新播放这个条目。智能体的 `play` 返回这条消息。如果因为某个监听端口停止服务、节点只能退到中转而中转又关着，Hub 会停掉那个会话，并同样拒绝。
 
 ### 回退
@@ -151,7 +152,7 @@ Worker 承担控制：登录、片库目录、token、Hub 和 MCP。媒体从节
 
 **删掉中转。** 那样的话，处在运营商级 NAT 之后、或者路由器不映射任何端口的用户本人，在 R2 暂存出现之前，离开家时就一条路径都没有。
 
-**Tailscale。** 在节点的 tailnet 地址上开一个监听端口，配上用户本人区域里的名字和证书，就能服务用户本人 tailnet 里的手机和电脑。这个方案被否决了：每台设备都要安装并登录 Tailscale，多数用户本人不会付出这个代价；而 Yolo 的核心屏幕——特斯拉的浏览器——根本运行不了它。远程直连不用安装任何东西，就能到达每台设备，包括车。Tailscale Funnel 不用端口转发就能发布节点，但同样不采用：它的流量「受不可配置的带宽限制」（[Funnel](https://tailscale.com/kb/1223/funnel)），容不下持续的视频。
+**用 Tailscale 代替远程直连。** 每台设备都要安装并登录 Tailscale，多数用户本人不会付出这个代价；而 Yolo 的核心屏幕——特斯拉的浏览器——根本运行不了它。对已经在用它的用户本人，它是与这条路径并列的另一条路径（[Tailnet 直连](../feature/2026-12-26-tailnet-direct-play.zh.md)）。远程直连不用安装任何东西，就能到达每台设备，包括车。Tailscale Funnel 不用端口转发就能发布节点，但同样不采用：它的流量「受不可配置的带宽限制」（[Funnel](https://tailscale.com/kb/1223/funnel)），容不下持续的视频。
 
 **只做手动端口转发。** 它不向路由器发送任何东西，但多数用户本人得自己去找路由器的转发页面；Plex 使用的那些路由器协议会替他们做好、续期并在之后删除，而手动模式仍留给不支持这些协议的路由器。
 

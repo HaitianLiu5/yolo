@@ -54,7 +54,7 @@ const LEGACY_STATE_KEY = "state";
 const MIGRATED_KEY = "migrated:screen-sessions";
 const VIEWPORT_KEY = "viewport:";
 // Per device, the rate each media path's next stream starts at
-// (deviceLimits()): { lan?, wan?, relay?: { kbps, at } }, kbps null for no
+// (deviceLimits()): { lan?, tailnet?, wan?, relay?: { kbps, at } }, kbps null for no
 // cap. It replaces the `quality:` key of earlier releases, one cap kept 30
 // minutes, which such a release reads after a rollback and finds expired.
 const RATES_KEY = "rates:";
@@ -74,7 +74,7 @@ const COMMANDS_KEY = "commands:";
 const DANMAKU_KEY = "danmaku:";
 const MAX_EVENTS = 12;
 // How many streams each media path carried per UTC day, for the owner's
-// settings and `yolo doctor`: { "2026-10-14": { lan, wan, relay } }, the
+// settings and `yolo doctor`: { "2026-10-14": { lan, tailnet, wan, relay } }, the
 // last PATH_COUNT_DAYS days.
 const PATH_COUNTS_KEY = "path_counts";
 const PATH_COUNT_DAYS = 7;
@@ -89,10 +89,14 @@ const TICKET_TTL_MS = 30_000;
 const MAX_TICKETS = 64;
 // Where a screen's stream starts on a path it has no rate for yet
 // (Agent Note 2026-10-21-smooth-playback-first): the LAN at its ceiling (no
-// cap), remote direct play and the relay at 1500 kbps, the rate that played
-// a car's drive on LTE without a stall. The screen's controller steps up
-// from there; the relay's ceiling stays the node's.
-const PATH_START_KBPS = Object.freeze({ lan: null, wan: 1500, relay: 1500 });
+// cap); every other path at 1500 kbps for a car, the rate that played a
+// drive on LTE without a stall, and at 4000 kbps, 720p, for any other
+// screen, which mostly plays on a broadband connection
+// (Agent Note 2026-10-11-adaptive-quality). The screen's controller steps
+// on from there; the paths' ceilings stay the node's.
+const CAR_START_KBPS = 1500;
+const START_KBPS = 4000;
+const pathStartKbps = (device, path) => (path === "lan" ? null : device.kind === "car" ? CAR_START_KBPS : START_KBPS);
 const MIN_VIDEO_KBPS = 100;
 const MAX_VIDEO_KBPS = 50_000;
 const PROGRESS_WRITE_INTERVAL_MS = 30_000;
@@ -657,8 +661,8 @@ export class HubCore {
     // The show and season the item belongs to go to history, not to screens.
     const { parents = null } = descriptor;
     delete descriptor.parents;
-    // Which path the stream took: the node serves "lan" or "wan" only while
-    // that listener does, whatever was asked, and the relay otherwise.
+    // Which path the stream took: the node serves a direct one only while
+    // its listener does, whatever was asked, and the relay otherwise.
     const served = mediaPath(descriptor.network) ?? "relay";
     this.log("stream", {
       sessionId: nextSessionId, deviceId: device.id, reason, requester, asked: network, network: served,
@@ -667,7 +671,7 @@ export class HubCore {
     if (served === "relay" && network !== "relay" && relayOff) {
       void this.stopNodeSession(nextSessionId);
       const { details } = unreachableRefusal({ paths: [], remote: media?.remote, forward: media?.forward });
-      throw this.refuse("media_unreachable", `The node's ${network === "lan" ? "LAN" : "remote"} listener is not serving now, and the relay is off. Turn the relay to Automatic in Settings › Media paths, or check the node (npm run yolo -- doctor)`, {
+      throw this.refuse("media_unreachable", `The node's ${{ lan: "LAN", tailnet: "Tailscale" }[network] ?? "remote"} listener is not serving now, and the relay is off. Turn the relay to Automatic in Settings › Media paths, or check the node (npm run yolo -- doctor)`, {
         deviceId: device.id, requester, path: network,
       }, { ...details, fixes: details.fixes.filter((fix) => fix.action === "relay") });
     }
@@ -994,7 +998,7 @@ export class HubCore {
     // The screen that played last first; screens that never played at the end.
     screens.sort((a, b) => (b.at ?? -1) - (a.at ?? -1));
     const counts = (await this.storage.get(PATH_COUNTS_KEY)) || {};
-    const streams = { days: PATH_COUNT_DAYS, lan: 0, wan: 0, relay: 0 };
+    const streams = { days: PATH_COUNT_DAYS, lan: 0, tailnet: 0, wan: 0, relay: 0 };
     for (const day of this.countedDays()) {
       for (const path of MEDIA_PATH_NAMES) streams[path] += counts[day]?.[path] ?? 0;
     }
@@ -1035,7 +1039,7 @@ export class HubCore {
   // (Agent Note 2026-10-11-adaptive-quality): what the device's own request
   // says (kbps, or null for none), which it then keeps for that path unless
   // the request says `keepRate: false`, else what it kept for the path, else
-  // the path's start (PATH_START_KBPS). A rate kept on one path never applies
+  // the path's start (pathStartKbps()). A rate kept on one path never applies
   // to another, and it has no expiry: it is only where a stream starts, and
   // the screen steps on from there
   // (Agent Note 2026-10-21-smooth-playback-first). Agents never set it; the
@@ -1047,7 +1051,7 @@ export class HubCore {
       return cap ? { maxVideoKbps: cap } : null;
     }
     const kept = ((await this.storage.get(`${RATES_KEY}${device.id}`)) ?? {})[path];
-    const kbps = kept ? kept.kbps : PATH_START_KBPS[path] ?? null;
+    const kbps = kept ? kept.kbps : pathStartKbps(device, path);
     return kbps ? { maxVideoKbps: kbps } : null;
   }
 
@@ -1568,7 +1572,7 @@ export class HubCore {
       case "network": {
         const path = mediaPath(message.path) ?? "none";
         const probes = {};
-        for (const name of ["lan", "wan"]) {
+        for (const name of MEDIA_PATH_NAMES) {
           if (typeof message.probes?.[name] === "string") probes[name] = message.probes[name].slice(0, 32);
         }
         const hairpin = message.hairpin === "ok" || message.hairpin === "failed" ? message.hairpin : null;
