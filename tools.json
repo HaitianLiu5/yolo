@@ -2,52 +2,52 @@
   "tools": {
     "yt-dlp": {
       "repository": "yt-dlp/yt-dlp",
-      "release": "2026.10.26",
+      "release": "2026.12.12",
       "platforms": {
         "darwin-arm64": {
           "asset": "yt-dlp_macos.zip",
-          "sha256": "20d98fa608998eff87d1d35a6e9fb65e4b874639a6cc89addc19da3becde3ef1",
+          "sha256": "29148ce37b511c90c7df1972b0c42746b20eef22dfc307224a1364ca3b5e1991",
           "executable": "yt-dlp_macos"
         },
         "darwin-x64": {
           "asset": "yt-dlp_macos.zip",
-          "sha256": "20d98fa608998eff87d1d35a6e9fb65e4b874639a6cc89addc19da3becde3ef1",
+          "sha256": "29148ce37b511c90c7df1972b0c42746b20eef22dfc307224a1364ca3b5e1991",
           "executable": "yt-dlp_macos"
         },
         "linux-x64": {
           "asset": "yt-dlp_linux.zip",
-          "sha256": "f34053415136e55073dd64ba5326d161ecc23ce0e98c081d8752867b37809450",
+          "sha256": "37490532c844b62736f0625b355ef7af7f9006ffc7a7fcb51a4a0edd07294367",
           "executable": "yt-dlp_linux"
         },
         "linux-arm64": {
           "asset": "yt-dlp_linux_aarch64.zip",
-          "sha256": "74708e707e8fa8177c8347e58152337edf320149cd7b225defd453f7cde47822",
+          "sha256": "e8d0d7891d24b558aa8d99bcd159b0bc9673c07c85c3fb3ba492df8ebae08d16",
           "executable": "yt-dlp_linux_aarch64"
         }
       }
     },
     "deno": {
       "repository": "denoland/deno",
-      "release": "v2.9.8",
+      "release": "v2.9.10",
       "platforms": {
         "darwin-arm64": {
           "asset": "deno-aarch64-apple-darwin.zip",
-          "sha256": "9f0bf660393da2eaff044cdc7444cb08c73f235849b61d224d825a194ce7c98e",
+          "sha256": "ca251cc3a3e5372d6e3e45fe897f618b85b810996d23397d5c07c2581e7d0b85",
           "executable": "deno"
         },
         "darwin-x64": {
           "asset": "deno-x86_64-apple-darwin.zip",
-          "sha256": "4b2f5edd2639b7470f034238b321d7002d8dfb4726d8558f52c17afac370eb2c",
+          "sha256": "23cf3f22b41bed39eb3b417f75420125241a6813f82d2e13c582b3d7da54f26c",
           "executable": "deno"
         },
         "linux-x64": {
           "asset": "deno-x86_64-unknown-linux-gnu.zip",
-          "sha256": "e890975bc2549807bbcc0b584ffafda72cc7c93349dd99c80483dd784f6c4609",
+          "sha256": "8ce63c0f2940d01c56d01c24669876398f2308ace98791f0648e882e09cb2b63",
           "executable": "deno"
         },
         "linux-arm64": {
           "asset": "deno-aarch64-unknown-linux-gnu.zip",
-          "sha256": "d49596c20b9788cf8f5d8ddf644103d4bde56ed239753f0bdb92ba9361d51905",
+          "sha256": "1bd35139f9c0834e9b79d251584109cbe645954262f6378de313dae527d98e2c",
           "executable": "deno"
         }
       }
