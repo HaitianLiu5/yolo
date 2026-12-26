@@ -95,7 +95,7 @@ struct DetailScreen: View {
     .toolbarBackground(.hidden, for: .navigationBar)
     .toolbar(.hidden, for: .tabBar)
     .navigationBarTitleDisplayMode(.inline)
-    .task(id: item.id) {
+    .task(id: [item.id, Language.shared.shown.rawValue]) {
       // Another episode's details never stand in for this one's.
       details = model.browser?.kept(detailsOf: item)
       error = nil
@@ -116,7 +116,7 @@ struct DetailScreen: View {
 
   private var header: some View {
     DetailHeader(thumbnail: item.thumbnail, meanwhile: showThumbnail) {
-      Text(show ?? item.title).font(show == nil ? .title.bold() : .title3.weight(.semibold))
+      Text(name).font(show == nil ? .title.bold() : .title3.weight(.semibold))
         .lineLimit(3).minimumScaleFactor(0.7)
       if let episode = episodeLine {
         Text(episode).font(show == nil ? .headline : .title2.bold())
@@ -124,10 +124,17 @@ struct DetailScreen: View {
     }
   }
 
+  /// The show's name, or the item's own: in this screen's language once the
+  /// details have it, and what the card said until then.
+  private var name: String {
+    let known = show != nil || item.kind == .episode ? details?.series?.title : details?.title
+    return known ?? show ?? item.title
+  }
+
   private var episodeLine: String? {
     guard item.kind == .episode else { return nil }
     let number = [item.season.map { "S\($0)" }, item.episode.map { "E\($0)" }].compactMap { $0 }.joined(separator: " • ")
-    return [number.isEmpty ? nil : number, item.episodeTitle].compactMap { $0 }.joined(separator: " - ")
+    return [number.isEmpty ? nil : number, details?.series?.episodeTitle ?? item.episodeTitle].compactMap { $0 }.joined(separator: " - ")
   }
 
   /// The details are on their way: skeletons keep their places.

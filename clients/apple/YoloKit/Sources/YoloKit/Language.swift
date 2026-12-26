@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// The languages the apps show, each named in its own language, and what a
 /// screen's choice means (Agent Note 2026-10-26-player-language), as the
@@ -36,5 +37,18 @@ public enum ScreenLanguage: String, CaseIterable, Sendable, Hashable {
   /// device's words are still heard as Japanese.
   public static func request(chosen: ScreenLanguage?, account: ScreenLanguage? = nil, preferred: [String]) -> String? {
     (chosen ?? account)?.rawValue ?? preferred.first
+  }
+}
+
+/// The language the app shows, for every /v1 request, so what Yolo knows in
+/// more than one comes back in it, as the player's `api.js` sends it. The app
+/// layer sets it whenever the language changes.
+public enum ShownLanguage {
+  public static let header = "yolo-language"
+  private static let shown = Mutex<String?>(nil)
+
+  public static var tag: String? {
+    get { shown.withLock { $0 } }
+    set { shown.withLock { $0 = newValue } }
   }
 }

@@ -100,12 +100,15 @@ final class Browser {
   @ObservationIgnored private var keptChildren: [String: Children] = [:]
   typealias Children = (title: String?, items: [MediaItem])
 
-  func kept(detailsOf item: MediaItem) -> ItemDetails? { keptDetails[item.id] }
+  func kept(detailsOf item: MediaItem) -> ItemDetails? { keptDetails[Self.detailsKey(item)] }
+  /// Details are in the language this screen showed when it asked.
+  private static func detailsKey(_ item: MediaItem) -> String { "\(Language.shared.shown.rawValue) \(item.id)" }
   func kept(childrenOf item: MediaItem) -> Children? { keptChildren[item.id] }
 
   func details(of item: MediaItem) async throws -> ItemDetails {
+    let key = Self.detailsKey(item)
     let details = try await api.details(of: item)
-    keptDetails[item.id] = details
+    keptDetails[key] = details
     return details
   }
 

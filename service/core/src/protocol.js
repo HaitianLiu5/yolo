@@ -33,6 +33,9 @@ export const FIRST_CLIENT_PROTOCOL = 1;
 export const CLIENT_PROTOCOL = 2;
 export const CLIENT_PROTOCOLS = Object.freeze([CLIENT_PROTOCOL - 1, CLIENT_PROTOCOL].filter((number) => number >= FIRST_CLIENT_PROTOCOL));
 export const CLIENT_PROTOCOL_HEADER = "yolo-protocol";
+// The language a screen shows, on its /v1 requests, so that what Yolo knows
+// in more than one comes back in it. A request without it gets the node's.
+export const LANGUAGE_HEADER = "yolo-language";
 
 // What the Hub does with a hello: "serve" it, answer a client it no longer
 // serves with an `upgrade: true` welcome ("upgrade"), or, for a page older

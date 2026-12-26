@@ -25,7 +25,7 @@ Status: implemented
 | POST | `/internal/v1/sessions/:id/tracks` | `{ source, subtitles?, audio?, position }` → `{ tracks, reload }`。只换 `vtt` 字幕时保留原来的流，`reload` 为空；涉及 `burn` 字幕或换音轨时在 `position` 重建会话，`reload` 是新的流描述 |
 | POST | `/internal/v1/sessions/:id/progress` | 控制面转发的播放进度；节点交给片源的 `progress()`（Plex 写回自己的进度） |
 | GET | `/internal/v1/tracks?source=` | 某个来源的音轨；`source` 是 Source 的 JSON |
-| GET | `/internal/v1/details?source=&match=` | 条目的详情，形状统一：来自片源的 `details()`，没有时用它的 `describe()` 并标 `partial: true`（[片源插件 API](2026-10-11-source-plugin-api.zh.md#methods)），再与元数据插件为它匹配到的作品合并。`match` 是 JSON 形式的用户选择，`{ plugin, candidate }` 或 `{ none: true }`，节点直接查询它而不识别条目；没有时节点最多等 17 秒识别结果，然后先用片源的详情回答，识别继续进行（[元数据插件](2026-10-25-metadata-plugins.zh.md#matching-an-item)） |
+| GET | `/internal/v1/details?source=&match=&language=` | 条目的详情，形状统一：来自片源的 `details()`，没有时用它的 `describe()` 并标 `partial: true`（[片源插件 API](2026-10-11-source-plugin-api.zh.md#methods)），再与元数据插件为它匹配到的作品合并。`language` 是发出请求的屏幕显示的语言，没有说明时不带（[用屏幕的语言](2026-10-25-metadata-plugins.zh.md#in-the-screens-language)）。`match` 是 JSON 形式的用户选择，`{ plugin, candidate }` 或 `{ none: true }`，节点直接查询它而不识别条目；没有时节点最多等 17 秒识别结果，然后先用片源的详情回答，识别继续进行（[元数据插件](2026-10-25-metadata-plugins.zh.md#matching-an-item)） |
 | GET | `/internal/v1/metadata/search?q=&kind=&year=&limit=` | `{ results }`：元数据插件的 `search` 按名字找到的作品，作为带 `plugin` 的候选，最多 `limit` 个（默认 10，最多 25）；`kind` 是 `movie` 或 `show` |
 | GET | `/internal/v1/sequence?source=` | `{ sequence }`：从这个条目开始的那一串，之后最多 50 项，按媒体库条目的形式给出；片源没有 `sequence()` 或条目不属于任何一串时为 null（[接下来播什么](../feature/2026-10-23-up-next.zh.md)） |
 | GET | `/internal/v1/chapters?source=` | `{ chapters: [{ start, end, kind, title? }], supported }`：片源的章节和片头片尾标记，已统一整理；片源没有 `chapters()` 时 `supported: false` |
