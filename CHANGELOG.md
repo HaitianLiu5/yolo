@@ -2,6 +2,41 @@
 
 Each release of Yolo has one section here, newest first. The prose says what changed for an owner; the `yolo-upgrade` block is what `npm run yolo -- upgrade` reads before it asks the owner for approval: the internal protocol, the D1 migrations the release adds, new Worker secrets and node settings, new Cloudflare resources, whether the node restarts, whether a rollback needs the database restored, and the actions only a person can take. The format and the release procedure are in [versions and releases](.agents/notes/implemented/process/2026-10-13-versions-and-releases.md).
 
+## v0.18.0 (2026-12-26)
+
+Yolo plays over Tailscale at the quality the connection carries, the web player has one menu with a quality choice, and the Apple apps show skeletons while they wait.
+
+### For the owner
+
+- **Direct play over Tailscale.** While Tailscale runs on the node's machine, a computer or phone on the same tailnet plays from it directly instead of through Cloudflare, with nothing to set up on an instance with a media DNS zone. Chrome asks for the local network permission first.
+- **Sharper sooner.** Away from home, screens other than cars start at 4 Mbps, and a stream far below what the connection carries is replaced while it plays, not at the next item. Cars keep their start and their buffer.
+- **Choose the quality in the web player.** One gear menu holds quality, speed, audio, danmaku, details, and share; the bottom row keeps subtitles, the gear, and full screen, and the settings sheet opens short.
+- **One Continue Watching row on the web**, by when each item was watched, on whatever screen it was. A Plex item keeps its library's title once it plays, and the loading picture fills the screen.
+- **Skeletons in the Apple apps** where they wait: at launch, on Home, on a show's page, and in search. A failed seek recovers.
+- **Plex without burned-in subtitles.** `PLEX_BURN_SUBTITLES=0`, or Settings › Plugins, skips subtitles that must be drawn into the picture.
+
+### For the operator
+
+- **A local release builder** for the maintainer's Mac (`npm run yolo -- builder`) checks main, and builds and publishes each release tag ([local release builder](.agents/notes/implemented/process/2026-12-26-local-release-builder.md)). An instance does not need it.
+- **Upgrade order** is the usual one: back up D1, run `npm ci`, restart the node, deploy the Worker, then run `doctor`. There is no migration. Where Tailscale runs on the node, the Worker names and certifies it within a few minutes; `TAILNET_PORT=0` turns that off. **The internal protocol stays 1**, and the client protocol stays 2. yt-dlp is now 2026.12.12 and Deno 2.9.10. **Rollback** is the code alone.
+
+```yolo-upgrade
+{
+  "protocol": 1,
+  "migrations": [],
+  "secrets": [],
+  "settings": [
+    { "name": "TAILNET_PORT", "required": false, "how": "Only to turn Tailscale direct play off (0) or move it from port 9445" },
+    { "name": "TAILNET_MAX_VIDEO_KBPS", "required": false, "how": "Only to change the video bitrate ceiling over Tailscale (default 20000)" },
+    { "name": "PLEX_BURN_SUBTITLES", "required": false, "how": "Only to skip Plex subtitles that must be burned into the picture: 0" }
+  ],
+  "resources": [],
+  "node": "restart",
+  "rollback": "code",
+  "human": ["On each computer that uses Tailscale: open Settings on the Yolo page, press Check beside Home network, and allow the browser's local network permission"]
+}
+```
+
 ## v0.17.0 (2026-11-20)
 
 The iPhone and iPad keep videos to watch offline, both Apple apps show what is on and what is new, and Tencent Sports signs in again.
