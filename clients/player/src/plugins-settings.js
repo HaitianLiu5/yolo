@@ -1,12 +1,12 @@
-import { h, icons, switchButton } from "./dom.js";
+import { disclosure, h, icons, switchButton } from "./dom.js";
 import { language, t } from "./i18n.js";
 import { decidePluginRequest, owner } from "./owner.js";
 
 // Settings › Plugins (Agent Note 2026-10-31-home-cold-start): where the
 // owner comes back to choose what the home media node runs. Grouped as the
 // owner thinks of it: agents' requests waiting for them, the places they
-// watch, link playback (built in, with no switch), and the other plugins by
-// what they are for. A row says what it is and has its switch; it opens to
+// watch, and, behind "More plugins", link playback (built in, with no
+// switch) and the other plugins by what they are for. A row says what it is and has its switch; it opens to
 // what it sends and its options. Only the signed-in owner changes anything;
 // signed out, the group says how to sign in. The guide (home-setup.js) and
 // this group are views of the same catalog.
@@ -64,6 +64,7 @@ export function createPluginsSettings({ content, say, onShowGuide }) {
   let signedIn = false;
   let open = null; // the plugin whose details show
   let busy = false;
+  const opened = new Set(); // "More plugins", while open
 
   async function load(isSignedIn) {
     signedIn = isSignedIn;
@@ -131,16 +132,17 @@ export function createPluginsSettings({ content, say, onShowGuide }) {
         ...catalog.places.map((place) => placeRow(place, catalog)),
         h("li", { class: "row" }, guideButton()),
       ]),
-      builtIn.length ? h("h3", { class: "settings-subheading" }, t("Built in")) : null,
-      builtIn.length ? h("ul", { class: "settings-card", role: "list" }, builtIn.map((plugin) => h("li", { class: "row" },
-        h("div", { class: "row-text" }, h("p", { class: "row-title" }, localText(plugin.title)))))) : null,
-      ...pluginGroups(catalog).flatMap((group) => {
-        const headingId = `settings-plugins-${group.id}-title`;
-        return [
-          h("h3", { class: "settings-subheading", id: headingId }, group.title),
-          h("ul", { class: "settings-card", role: "list", "aria-labelledby": headingId }, group.plugins.map((plugin) => pluginRow(plugin))),
-        ];
-      }),
+      disclosure({ id: "settings-plugins-more", title: t("More plugins"), opened },
+        builtIn.length ? h("h3", { class: "settings-subheading" }, t("Built in")) : null,
+        builtIn.length ? h("ul", { class: "settings-card", role: "list" }, builtIn.map((plugin) => h("li", { class: "row" },
+          h("div", { class: "row-text" }, h("p", { class: "row-title" }, localText(plugin.title)))))) : null,
+        pluginGroups(catalog).flatMap((group) => {
+          const headingId = `settings-plugins-${group.id}-title`;
+          return [
+            h("h3", { class: "settings-subheading", id: headingId }, group.title),
+            h("ul", { class: "settings-card", role: "list", "aria-labelledby": headingId }, group.plugins.map((plugin) => pluginRow(plugin))),
+          ];
+        })),
     ].filter(Boolean));
   }
 

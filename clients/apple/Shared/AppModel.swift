@@ -506,8 +506,9 @@ final class AppModel {
 
   /// Asks for a new stream of what plays, in place of the one on screen,
   /// with the device's bitrate cap once a stream told it (as the player's
-  /// `requestCap()`); `cap` overrides it for a quality change.
-  private func rebuild(at position: Double, reason: String, cap: Int?? = nil, network: MediaPath?? = nil, autoplay: Bool? = nil) async -> Bool {
+  /// `requestCap()`); `cap` overrides it for a quality change, and
+  /// `keepRate: false` keeps it from being where later streams start.
+  private func rebuild(at position: Double, reason: String, cap: Int?? = nil, keepRate: Bool = true, network: MediaPath?? = nil, autoplay: Bool? = nil) async -> Bool {
     guard let paired, let load = player.current, let source = load.item?["source"] else { return false }
     var body: [String: JSONValue] = [
       "source": source, "startTime": .number(position), "reason": .string(reason), "autoplay": .bool(autoplay ?? (player.isPlaying || load.autoplay && reason == "recovery")),
@@ -515,6 +516,7 @@ final class AppModel {
       "network": (network ?? mediaPath?.path).map { .string($0.rawValue) } ?? .null,
     ]
     if let max = cap ?? quality.requestCap { body["maxVideoKbps"] = max.map { .number(Double($0)) } ?? .null }
+    if !keepRate { body["keepRate"] = false }
     do {
       try await APIClient(address: paired.address, credential: paired.credential).play(.object(body))
       return true
@@ -528,15 +530,15 @@ final class AppModel {
     return Double(elapsed.components.seconds) + Double(elapsed.components.attoseconds) / 1e18
   }
 
-  /// A quality measurement: a step down is a new stream at the same
-  /// position (`reason: "quality"`), and the old one plays until it comes;
-  /// a step up only becomes where the next stream starts, since a new
-  /// stream would throw the buffer away (Agent Note 2026-10-11-adaptive-quality).
+  /// A quality measurement: a step down, or a step far up, is a new stream
+  /// at the same position (`reason: "quality"`), and the old one plays until
+  /// it comes; any other step up only becomes where the next stream starts
+  /// (Agent Note 2026-10-11-adaptive-quality).
   private func sampled(_ sample: QualityController.Sample) {
     switch quality.observe(sample, now: seconds) {
-    case .change(let cap):
+    case .change(let cap, let keepRate):
       Task {
-        if !(await rebuild(at: player.position, reason: "quality", cap: .some(cap))) { quality.abandon() }
+        if !(await rebuild(at: player.position, reason: "quality", cap: .some(cap), keepRate: keepRate)) { quality.abandon() }
       }
     case .kept:
       player.keep(rate: quality.rate)
@@ -1076,6 +1078,7 @@ final class AppModel {
     guard let choice = mediaPath else { return "—" }
     return switch choice.path {
     case .lan: t("Home network")
+    case .tailnet: t("Tailscale")
     case .wan: t("Remote direct play")
     case .relay: t("Relay")
     case nil: t("None")

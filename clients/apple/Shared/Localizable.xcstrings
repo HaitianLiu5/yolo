@@ -1285,6 +1285,16 @@
         }
       }
     },
+    "Tailscale" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailscale"
+          }
+        }
+      }
+    },
     "Remote direct play" : {
       "localizations" : {
         "zh-Hans" : {

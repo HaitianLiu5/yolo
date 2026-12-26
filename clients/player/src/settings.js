@@ -1,11 +1,12 @@
 import { renderSVG } from "uqr";
-import { DANMAKU_OPACITY_STEPS, DEVICE_KIND_LABELS, DEVICE_KINDS, OWNER_PROFILE } from "@useyolo/core";
+import { DEVICE_KIND_LABELS, DEVICE_KINDS, OWNER_PROFILE } from "@useyolo/core";
 import { api, thisDeviceId } from "./api.js";
-import { confirmButton, dismissible, h, icons, segmented, shortDate, switchButton } from "./dom.js";
+import { confirmButton, disclosure, dismissible, h, icons, segmented, shortDate, switchButton } from "./dom.js";
 import { chooseLanguage, chosenLanguage, LANGUAGES, learnAccountLanguage, t } from "./i18n.js";
 import { addPasskey, owner, passkeysSupported, signInWithPasskey } from "./owner.js";
 import { agentStatus, chooseAgent, chosenAgent, loadAgentStatus, onAgentStatus, signedOutText } from "./agent-choice.js";
 import { showGuide } from "./home-setup.js";
+import { DIRECT_PATHS } from "./media-paths.js";
 import { createPluginsSettings } from "./plugins-settings.js";
 import { state } from "./state.js";
 import { trackScrollEdges } from "./scroll-edges.js";
@@ -15,10 +16,12 @@ import { testMicrophone } from "./voice.js";
 // Settings (Agent Note 2026-10-11-yolo-web-client): one sheet in three groups.
 //
 // - This screen: what Yolo calls this device, its display size (the car
-//   only, display-scale.js), danmaku (danmaku-settings.js), playing over the
-//   home network and the media path it takes (media-paths.js), the agent
-//   Ask asks (agent-choice.js), the microphone check, and forgetting it. The
-//   device credential is enough for these.
+//   only, display-scale.js), its language, the agent Ask asks
+//   (agent-choice.js), the media path it takes (media-paths.js), under More
+//   the home network's switch and the microphone check, and forgetting it.
+//   The device credential is enough for these. What changes how an item
+//   plays (quality, speed, danmaku) is in the player's own menu
+//   (player-menu.js).
 // - Your Yolo: devices with the path each one played by last, connected
 //   agents and the image links of the covers they show, the language every
 //   screen on Automatic shows, the languages the owner speaks to Yolo, share
@@ -29,7 +32,9 @@ import { testMicrophone } from "./voice.js";
 //   settings on a phone.
 // - About: the version, the media node, and /diag.
 //
-// Each row says one thing: its name, its state in a few words, and a fix
+// The sheet opens short: each part of Your Yolo is one row that opens in
+// place (disclosure() in dom.js), and so is what is only for when something
+// is wrong. Each row says one thing: its name, its state in a few words, and a fix
 // only where the owner has one to make. On and off are switches; choices
 // that matter only while a setting is on show only then.
 //
@@ -66,9 +71,9 @@ function lanOutcomeText(last, host) {
 }
 
 // The media paths (Agent Note 2026-10-13-media-off-the-worker), in the owner's words.
-const PATH_LABELS = Object.freeze({ lan: t("Home network"), wan: t("Remote direct play"), relay: t("Relay") });
+const PATH_LABELS = Object.freeze({ lan: t("Home network"), tailnet: t("Tailscale"), wan: t("Remote direct play"), relay: t("Relay") });
 // The path a device played by last, after its other details.
-const PATH_VIA = Object.freeze({ lan: t("via home network"), wan: t("via remote direct play"), relay: t("via relay") });
+const PATH_VIA = Object.freeze({ lan: t("via home network"), tailnet: t("via Tailscale"), wan: t("via remote direct play"), relay: t("via relay") });
 const REMOTE_OUTCOMES = Object.freeze({
   timeout: t("no answer: the router does not forward the port, or this network blocks it"), failed: t("the connection failed"), certificate: t("its certificate is not valid"), off: t("off"),
 });
@@ -94,7 +99,6 @@ const REMOTE_STATES = Object.freeze({
  * @param {HTMLDialogElement} options.dialog
  * @param {object} options.mode  mode.js
  * @param {object} options.displayScale  display-scale.js
- * @param {object} [options.danmaku]  danmaku-settings.js
  * @param {() => Promise<void>} options.onForget  unpair this screen
  * @param {() => void} options.onRequestClose  Close, Escape, or the backdrop
  */
@@ -138,11 +142,12 @@ function microphoneText({ recording, recognition }) {
 }
 
 // `report(type, fields)` records a device event (the microphone check's).
-export function createSettings({ dialog, mode, displayScale, paths = null, danmaku = null, onForget, onRequestClose, report = () => {} }) {
+export function createSettings({ dialog, mode, displayScale, paths = null, onForget, onRequestClose, report = () => {} }) {
   const body = dialog.querySelector("#settings-body");
   const ownerData = { signedIn: null, devices: null, profiles: null, agents: null, passkeys: null, media: null, imageLinks: null, shares: null, voice: null, language: undefined };
   let about = null;
   let editing = null;
+  const opened = new Set(); // the rows that hold others and are open
   let micCheck = null; // { step } while it runs, then { result }
 
   const groups = {
@@ -196,14 +201,15 @@ export function createSettings({ dialog, mode, displayScale, paths = null, danma
     const device = selfDevice();
     const rows = [];
     if (displayScale.eligible) rows.push(displaySizeRow());
-    if (danmaku && mode.canPlay) rows.push(...danmakuRows());
-    if (paths && mode.canPlay) rows.push(lanRow(), pathRow());
+    rows.push(languageRow());
     if (agentStatus()?.agents?.length) rows.push(agentRow());
-    rows.push(microphoneRow(), languageRow());
+    if (paths && mode.canPlay) rows.push(pathRow());
+    rows.push(disclosure({ id: "settings-screen-more", title: t("More"), opened },
+      paths && mode.canPlay ? [lanRow(), ...remoteRows()] : null, microphoneRow()));
     groups.screen.content.replaceChildren(
       h("p", { class: "settings-lead" },
         h("span", { id: "settings-device-name" }, device?.name ?? t("This screen")),
-        mode.canPlay ? ` · ${t("Remote only")}` : null),
+        mode.canPlay ? null : ` · ${t("Remote only")}`),
       h("div", { class: "settings-card" }, rows),
       h("div", { class: "settings-end" }, confirmButton({
         label: t("Forget this screen"),
@@ -228,9 +234,8 @@ export function createSettings({ dialog, mode, displayScale, paths = null, danma
       h("div", { class: "row-actions" }, actions, switchButton({ id: `${id}-toggle`, on, labelledBy: `${id}-title`, onToggle })));
   }
 
-  // Play over the home network: this screen's switch, what its last probe
-  // found, and a check, which may show the browser's permission prompt,
-  // while the probe has not found the node.
+  // Play over the home network: this screen's switch. What the last probe
+  // found is on the media path's row.
   function lanRow() {
     const status = paths.status();
     if (!status.domain) {
@@ -240,24 +245,10 @@ export function createSettings({ dialog, mode, displayScale, paths = null, danma
           h("p", { class: "row-meta", id: "settings-lan-status" }, t("Needs a domain"))));
     }
     const on = status.enabled;
-    const host = status.origin ? new URL(status.origin).hostname : null;
-    const meta = !on ? null : !status.origin ? t("Yolo has no home network address for the node yet") : lanOutcomeText(status.last, host);
-    const actions = on && status.origin && status.last?.outcome !== "ok" ? [h("button", {
-      type: "button",
-      class: "pill pill-quiet",
-      onclick: async () => {
-        say("screen", t("Checking…"));
-        await paths.probe("settings", { owner: true });
-        say("screen");
-        renderScreen();
-      },
-    }, t("Check"))] : [];
     return switchRow({
       id: "settings-lan",
       title: t("Home network"),
-      meta,
       on,
-      actions,
       onToggle: async () => {
         if (!on) say("screen", t("Checking…"));
         await paths.setEnabled(!on);
@@ -339,21 +330,44 @@ export function createSettings({ dialog, mode, displayScale, paths = null, danma
       }, t("Test"))));
   }
 
-  // The path this screen's next stream takes; when it is not a direct one,
-  // why the direct ones did not answer.
+  // The path this screen's next stream takes; while the home network is on
+  // and did not answer, why, and a check, which may show the browser's
+  // permission prompt.
   function pathRow() {
     const status = paths.status();
-    const remote = status.probes.wan;
-    const why = status.network === "lan" || status.network === "wan" ? [] : [
-      !status.remoteOrigin ? t("Remote direct play is not on")
-        : remote?.outcome !== "ok" ? t("Remote direct play: {outcome}", { outcome: remote ? REMOTE_OUTCOMES[remote.outcome] ?? remote.outcome : t("not checked yet") }) : null,
-      status.home && status.hairpin === "failed" ? NO_HAIRPIN : null,
-    ].filter(Boolean);
+    const tryHome = status.domain && status.enabled && !["lan", "tailnet"].includes(status.network);
+    const host = status.origin ? new URL(status.origin).hostname : null;
+    const why = !tryHome ? null : host ? lanOutcomeText(status.last, host) : t("Yolo has no home network address for the node yet");
     return h("div", { class: "row", id: "settings-path" },
       h("div", { class: "row-text" },
         h("p", { class: "row-title", id: "settings-path-title" }, t("Media path")),
-        why.map((line) => h("p", { class: "row-meta" }, line))),
-      h("p", { class: "row-value", id: "settings-path-value" }, PATH_LABELS[status.network] ?? t("None")));
+        why ? h("p", { class: "row-meta", id: "settings-path-status" }, why) : null),
+      h("p", { class: "row-value", id: "settings-path-value" }, PATH_LABELS[status.network] ?? t("None")),
+      tryHome && host ? h("div", { class: "row-actions" }, h("button", {
+        type: "button",
+        class: "pill",
+        onclick: async () => {
+          say("screen", t("Checking…"));
+          await paths.probe("settings", { owner: true });
+          say("screen");
+          renderScreen();
+        },
+      }, t("Check"))) : null);
+  }
+
+  // Why remote direct play did not answer, while neither direct path works.
+  function remoteRows() {
+    const status = paths.status();
+    if (DIRECT_PATHS.includes(status.network)) return [];
+    const remote = status.probes.wan;
+    const why = [
+      !status.remoteOrigin ? t("Off")
+        : remote?.outcome !== "ok" ? (remote ? REMOTE_OUTCOMES[remote.outcome] ?? remote.outcome : t("not checked yet")) : null,
+      status.home && status.hairpin === "failed" ? NO_HAIRPIN : null,
+    ].filter(Boolean);
+    return why.length ? [h("div", { class: "row", id: "settings-wan" }, h("div", { class: "row-text" },
+      h("p", { class: "row-title" }, PATH_LABELS.wan),
+      why.map((line) => h("p", { class: "row-meta" }, line))))] : [];
   }
 
   // Display size: five steps from smaller to larger, each a letter at its
@@ -397,53 +411,6 @@ export function createSettings({ dialog, mode, displayScale, paths = null, danma
           refocus(`#${id} input:checked`);
         },
       }));
-  }
-
-  // Danmaku: on or off, and while on, how they look on this screen.
-  function danmakuRows() {
-    const current = danmaku.get();
-    const change = (patch) => danmaku.update(patch);
-    const rows = [switchRow({
-      id: "settings-danmaku",
-      title: t("Danmaku"),
-      on: current.enabled,
-      onToggle: () => {
-        change({ enabled: !current.enabled });
-        renderScreen();
-        refocus("#settings-danmaku-toggle");
-      },
-    })];
-    if (!current.enabled) return rows;
-    return [...rows,
-      choiceRow({
-        id: "settings-danmaku-density",
-        title: t("Density"),
-        options: [{ value: "low", label: t("Fewer") }, { value: "normal", label: t("Normal") }, { value: "high", label: t("All") }],
-        selected: current.density,
-        onChoose: (density) => change({ density }),
-      }),
-      choiceRow({
-        id: "settings-danmaku-area",
-        title: t("Area"),
-        options: [{ value: "full", label: t("Full") }, { value: "half", label: t("Half") }, { value: "quarter", label: t("Quarter") }],
-        selected: current.area,
-        onChoose: (area) => change({ area }),
-      }),
-      choiceRow({
-        id: "settings-danmaku-opacity",
-        title: t("Opacity"),
-        options: DANMAKU_OPACITY_STEPS.map((value) => ({ value, label: `${Math.round(value * 100)}%` })),
-        selected: DANMAKU_OPACITY_STEPS.reduce((best, value) => (Math.abs(value - current.opacity) < Math.abs(best - current.opacity) ? value : best)),
-        onChoose: (opacity) => change({ opacity }),
-      }),
-      choiceRow({
-        id: "settings-danmaku-size",
-        title: t("Text size"),
-        options: [{ value: "small", label: t("Small") }, { value: "normal", label: t("Normal") }, { value: "large", label: t("Large") }],
-        selected: current.fontSize,
-        onChoose: (fontSize) => change({ fontSize }),
-      }),
-    ];
   }
 
   // --- Your Yolo (the owner's passkey session) ----------------------------
@@ -496,31 +463,24 @@ export function createSettings({ dialog, mode, displayScale, paths = null, danma
       content.replaceChildren(lockedCard());
       return;
     }
-    // A card with nothing to say is null, which replaceChildren() would
-    // show as the text "null".
+    // One row for each thing the owner keeps, closed until they open it. A
+    // part with nothing to say is null, which replaceChildren() would show as
+    // the text "null".
     const shares = sharesList();
+    const devices = (ownerData.devices || []).filter((device) => device.via !== "node" || device.online);
+    const count = (list) => (list?.length ? String(list.length) : null);
+    const part = (id, title, value, ...children) => disclosure({ id: `settings-owner-${id}`, title, value, opened }, children);
     content.replaceChildren(...[
-      h("h3", { class: "settings-subheading" }, t("Devices")),
-      h("ul", { class: "settings-card", role: "list", "aria-label": t("Devices") }, (ownerData.devices || [])
-        .filter((device) => device.via !== "node" || device.online)
-        .map(deviceRow)),
-      ownerData.profiles ? h("h3", { class: "settings-subheading" }, t("Who watches")) : null,
-      profilesList(),
-      h("h3", { class: "settings-subheading" }, t("Agents")),
-      agentsList(),
-      imageLinksCard(),
-      ownerData.language !== undefined ? h("h3", { class: "settings-subheading" }, t("Every screen")) : null,
-      ownerData.language !== undefined ? accountLanguageRow() : null,
-      ownerData.voice ? h("h3", { class: "settings-subheading", id: "settings-voice-title" }, t("Voice languages")) : null,
-      voiceCard(),
-      shares ? h("h3", { class: "settings-subheading" }, t("Share links")) : null,
-      shares,
-      h("h3", { class: "settings-subheading" }, t("Passkeys")),
-      passkeysList(),
-      h("h3", { class: "settings-subheading" }, t("Media paths")),
-      homeNetworkCard(),
-      remoteCard(),
-      relayCard(),
+      part("devices", t("Devices"), count(devices), h("ul", { class: "settings-card", role: "list", "aria-label": t("Devices") }, devices.map(deviceRow))),
+      ownerData.profiles ? part("profiles", t("Who watches"), count(ownerData.profiles), profilesList()) : null,
+      part("agents", t("Agents"), count(ownerData.agents), agentsList(), imageLinksCard()),
+      ownerData.language !== undefined || ownerData.voice ? part("languages", t("Languages"), null,
+        ownerData.language !== undefined ? accountLanguageRow() : null,
+        ownerData.voice ? h("h3", { class: "settings-subheading", id: "settings-voice-title" }, t("Voice languages")) : null,
+        voiceCard()) : null,
+      shares ? part("shares", t("Share links"), count([...shares.children]), shares) : null,
+      part("passkeys", t("Passkeys"), count(ownerData.passkeys), passkeysList()),
+      part("media", t("Media paths"), null, homeNetworkCard(), remoteCard(), relayCard()),
       h("div", { class: "settings-end" }, h("button", {
         type: "button",
         class: "pill",
@@ -850,7 +810,7 @@ export function createSettings({ dialog, mode, displayScale, paths = null, danma
   function accountLanguageRow() {
     return choiceRow({
       id: "settings-account-language",
-      title: t("Language"),
+      title: t("Every screen"),
       options: [{ value: "", label: t("Automatic") }, ...LANGUAGES],
       selected: ownerData.language ?? "",
       onChoose: (value) => void changeAccountLanguage(value || null),
@@ -1082,10 +1042,6 @@ export function createSettings({ dialog, mode, displayScale, paths = null, danma
     },
     // This screen's media path or a probe changed (media-paths.js).
     pathsChanged() {
-      if (dialog.open) renderScreen();
-    },
-    // This screen's danmaku settings changed (an agent, or the player's toggle).
-    danmakuChanged() {
       if (dialog.open) renderScreen();
     },
   };

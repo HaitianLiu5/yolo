@@ -1,5 +1,5 @@
 import { api, ApiError, authHeaders } from "./api.js";
-import { askedAgent, chooseAgent, chosenAgent, loadAgentStatus, onAgentStatus, otherAgent, signedOutText } from "./agent-choice.js";
+import { agentStatus, askedAgent, chooseAgent, chosenAgent, loadAgentStatus, onAgentStatus, otherAgent, signedOutText } from "./agent-choice.js";
 import { canRecord, createVoiceController } from "./voice.js";
 import { dismissible } from "./dom.js";
 import { language, requestLanguage, t } from "./i18n.js";
@@ -24,9 +24,12 @@ import { language, requestLanguage, t } from "./i18n.js";
 // pause never sends. The words fill the field as they are said, after
 // whatever it held, and are asked when they are sent; a long quiet leaves
 // them there to send or add to. A tap on a question puts it back in the
-// field to edit, stopping its answer if it still runs. More microphones, by
-// Ask in the home header within the driver's reach in the car, on a show's
-// page, and over the player, open the panel already listening.
+// field to edit, stopping its answer if it still runs.
+//
+// Ask has one button in each place: the home header, a show's page, and over
+// the player. In the car, where nobody types, it is a microphone and opens
+// the panel already listening; elsewhere it opens on the field, with the
+// microphone beside it.
 
 // What the agent is doing, by the tool it calls, in the owner's words.
 const STEPS = Object.freeze({
@@ -253,7 +256,7 @@ function when(at) {
 
 export function createAsk({
   doc = document,
-  button = doc.getElementById("btn-ask"),
+  buttons = ["btn-ask", "eps-ask", "btn-player-ask"].map((id) => doc.getElementById(id)).filter(Boolean),
   dialog = doc.getElementById("ask"),
   form = doc.getElementById("ask-form"),
   input = doc.getElementById("ask-input"),
@@ -273,7 +276,8 @@ export function createAsk({
   list = async () => (await api(`/v1/agent/conversations?limit=${HISTORY_LIMIT}`, { timeoutMs: 8_000, retries: 0 })).conversations,
   storage,
   mic = doc.getElementById("ask-mic"),
-  speakButtons = ["btn-speak", "eps-speak", "btn-player-speak"].map((id) => doc.getElementById(id)).filter(Boolean),
+  // Whether Ask opens listening, where it can: in the car.
+  speakFirst = () => false,
   voiceStatus = doc.getElementById("ask-voice-status"),
   transcribe = async (wav, signal) => {
     const language = requestLanguage() ? `?language=${encodeURIComponent(requestLanguage())}` : "";
@@ -562,20 +566,16 @@ export function createAsk({
     if (!dialog.open) dialog.showModal();
     render(chat.current, chat.running);
   }
-  button.addEventListener("click", async () => {
-    open();
-    input.focus();
-    await chat.resume();
-  });
-  // One tap from the header, a show's page, or the player: the panel opens
-  // listening, without the keyboard, still inside the tap the browser needs
-  // for the microphone.
-  for (const speakButton of speakButtons) {
-    speakButton.addEventListener("click", async () => {
+  // Listening starts still inside the tap the browser needs for the
+  // microphone, without the keyboard.
+  for (const button of buttons) {
+    button.addEventListener("click", async () => {
       open();
-      if (showingHistory) hideHistory();
-      // Closing the panel stops any recording, so this always starts one.
-      void voice.toggle();
+      if (button.dataset.voice === "true") {
+        if (showingHistory) hideHistory();
+        // Closing the panel stops any recording, so this always starts one.
+        void voice.toggle();
+      } else input.focus();
       await chat.resume();
     });
   }
@@ -593,11 +593,13 @@ export function createAsk({
     const agent = askedAgent(status);
     const available = Boolean(status.available || agent?.available);
     const speech = Boolean(status.speech && recordable());
-    button.classList.toggle("hidden", !available);
     mic.classList.toggle("hidden", !speech);
-    for (const speakButton of speakButtons) speakButton.classList.toggle("hidden", !(available && speech));
     agentName = agent?.title ? t("Ask {agent}", { agent: agent.title }) : t("Ask");
-    button.setAttribute("aria-label", agentName);
+    for (const button of buttons) {
+      button.classList.toggle("hidden", !available);
+      button.dataset.voice = String(speech && speakFirst());
+      button.setAttribute("aria-label", agentName);
+    }
     input.setAttribute("aria-label", agentName);
     if (!chat.current.title) title.textContent = agentName;
   }
@@ -613,6 +615,8 @@ export function createAsk({
         // An older Yolo, or the node is away: keep the button as it was.
       }
     },
+    // The page became the car's, or stopped being it.
+    modeChanged: () => apply(agentStatus()),
     close() {
       if (dialog.open) dialog.close();
     },

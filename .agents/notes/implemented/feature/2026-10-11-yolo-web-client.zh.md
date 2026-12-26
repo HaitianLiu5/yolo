@@ -27,7 +27,7 @@ Status: implemented
 
 ### 各种窗口尺寸下的布局
 
-- **车上**，CSS 视口约 773×601、像素比 1.53，默认显示大小下页面按 946 像素宽排版。行的上方是一条细的页头（左侧是 Yolo 标志、Ask 和 Ask 的麦克风，驾驶位够得着，然后是搜索和设置）；设置以面板形式盖住窗口右侧三分之二（`min(620px, 66cqw)`）。浏览器窗口在车机应用栏的上方结束，所以不需要避让它（[设计原则](../architecture/2026-07-13-in-car-design-principles.zh.md)）。
+- **车上**，CSS 视口约 773×601、像素比 1.53，默认显示大小下页面按 946 像素宽排版。行的上方是一条细的页头（左侧是 Yolo 标志和 Ask，Ask 在车上是麦克风，驾驶位够得着，然后是搜索和设置）；设置以面板形式盖住窗口右侧三分之二（`min(620px, 66cqw)`）。浏览器窗口在车机应用栏的上方结束，所以不需要避让它（[设计原则](../architecture/2026-07-13-in-car-design-principles.zh.md)）。
 - **电脑上**是同样的行，边距更宽，搜索框居中、最宽 560 像素，设置是从右边缘滑出的面板（`clamp(380px, 42cqw, 560px)`），正在播放栏悬浮、最宽 960 像素。
 - **手机上**（640 像素及以下）只显示标志不显示文字，设置铺满整个窗口，设备选择器是底部面板，正在播放栏只显示设备名；各行把操作放到文字下方，而不是挤压文字。
 
@@ -41,7 +41,7 @@ Status: implemented
 
 另一块屏幕上有会话在用，或者这块屏幕自己的会话用返回键离开了、或被别处接着播了时，首页显示正在播放栏（[`remote.js`](../../../../clients/player/src/remote.js)）。它一次控制一个会话：先是这块屏幕自己离开或被接走的会话，否则是最新的另一个在用会话，或者用户本人选的那个。它显示条目、「Playing on」哪块屏幕（或「Continued on」接走这个会话的屏幕）、会话的档案（不是这块屏幕的默认档案时）、根据 Hub 的 `position` 和 `positionAt` 推算的进度线、后退 10 秒、播放/暂停和下一个，每条命令都带上会话的 `deviceId`。它的面板列出每个会话，这个浏览器能播放时每个都带 **Continue here**（在这里继续），然后是 **Move to**（移到）其他能播放的屏幕，用 `PUT /v1/playback/device` `{ deviceId, from }` 移动所控制的会话；被以 `screen_busy` 拒绝时问「Play there instead?」，确认后带 `replace: true`。把被接走的会话拿回来，在正在播放栏上点一下即可。所有命令都用这台设备的凭据走 `/v1`；正在播放栏只读取 Hub 的 `state`、`queue` 和 `devices` 广播，从不回应它们（[Hub](../architecture/2026-10-07-hub-and-realtime-channel.zh.md)）。
 
-首页顶部的 **Continue from another screen**（从另一块屏幕继续）列出最多三个其他屏幕的会话：属于用户本人的档案或这块屏幕的默认档案、条目还没看完、新的在前，也包括离线屏幕的，比如停着的车的；点一下就带着整个上下文在这里接着播，另一块屏幕暂停。屏幕先于历史条目，用 `POST /v1/playback/warm` 请求预热第一张卡片的条目和它的位置，所以点下去和点一个预热过的历史条目一样快。遥控器没有这张卡片。会话被另一块屏幕接走的播放器回到首页，重新打开的页面也不续播它（[`resume-decision.js`](../../../../clients/player/src/resume-decision.js)）。
+**Continue Watching**（继续观看）是一行，列出最近在任何屏幕上看过的条目，最近看的排最前。条目停在或正在另一块屏幕上播放时（也包括停着的车），卡片写出那块屏幕的名字；点一下就带着整个上下文在这里接着播，另一块屏幕暂停（[每屏会话](../architecture/2026-10-31-screen-sessions.zh.md#continue-here)）。屏幕用 `POST /v1/playback/warm` 请求预热这一行的前三个条目，另一块屏幕的从它的位置预热，所以点下去开始得更快。遥控器只有历史。会话被另一块屏幕接走的播放器回到首页，重新打开的页面也不续播它（[`resume-decision.js`](../../../../clients/player/src/resume-decision.js)）。
 
 这块屏幕的会话（`hub`）、其他每块屏幕的会话（`sessions`，按设备 id）、这块屏幕的队列和播放列表，无论来自广播、welcome、首页加载，还是这块屏幕自己改动后的回应，都写进同一个地方（[`store.js`](../../../../clients/player/src/store.js)）；由它重绘每个显示这些内容的界面（队列和播放列表两行、正在播放栏、继续卡片、播放器的上一个和下一个），判断上一个和下一个有没有地方可去，并说明哪些会话在用（`inUse()`）、哪些可以接着播（`continueCandidates()`）。
 
@@ -53,11 +53,11 @@ Status: implemented
 
 设置是 `/settings` 上的模态面板（[`settings.js`](../../../../clients/player/src/settings.js)），从首页页头的齿轮打开，分三组：
 
-- **This screen（这块屏幕）**：标题下是 Yolo 给这台设备的名称和类型；然后是显示大小（仅车上）、**Danmaku**（弹幕）及开着时才显示的密度、区域、不透明度和字号（[弹幕](2026-10-13-danmaku.zh.md)）、**Home network**（家庭网络），即通过家庭网络播放的开关，及这块屏幕最近一次探测的结果（[局域网直连播放](2026-10-12-lan-direct-play.zh.md)）、**Media path**（媒体路径），即这块屏幕下一个流走的路径，走中转或无路可走时附上直连路径没有应答的原因（[媒体离开 Worker](../architecture/2026-10-13-media-off-the-worker.zh.md)）、**Ask with**（这块屏幕的 Ask 问哪个 agent）、**Microphone**（麦克风）及其测试（[屏幕直接问用户自己的 agent](2026-10-18-agent-from-the-screen.zh.md)），最后是 **Forget this screen**（`DELETE /v1/devices/self`），解除它的配对。这几项用设备凭据就够了。
-- **Your Yolo（你的 Yolo）**：设备（每台写明类型、是否在线、上次播放走的路径，以及不是用户本人时谁在那里看；一个 Edit 在原地打开名称、带图标的分段类型选择、**Who watches here**（谁在这里看，即这块屏幕的默认档案）和 Remove）、**Who watches**（谁在看），即档案列表（用户本人的在最前，其他每个可以改名，写明它的屏幕，并有 Remove，会删掉它的历史；一个输入框可以添加档案；[每屏会话](../architecture/2026-10-31-screen-sessions.zh.md)）、已连接的 agent（每个 OAuth 客户端一行，可撤销）和**重置图片链接**（让 agent 拿到过的每个封面链接都失效；[封面图片](2026-10-07-remote-mcp-server.zh.md#cover-images)）、语音语言（用户说的几种语言，排第一的在前，带上移、移除，以及每种可添加语言的按钮；[语音输入](2026-10-18-agent-from-the-screen.zh.md#voice-input)）、分享链接（[分享链接](2026-10-20-share-links.zh.md)）、passkey（列出、再添加一个、除最后一个外都可移除）、媒体路径（家庭网络的状态和节点地址，可以立即检查；远程直连播放的开关；中转的模式），以及退出登录。它们使用需要用户本人 passkey 会话的[用户本人的路由](../architecture/2026-10-07-v1-http-api.zh.md#owner-routes)，从不使用设备凭据。登录在页面里用现有的 `/auth/passkey/*` 接口跑 WebAuthn，所以播放不会中断；车的浏览器可能用不了 passkey，所以车上还会显示一个二维码，用手机扫码即可在手机上打开这些设置。
+- **This screen（这块屏幕）**：标题下是 Yolo 给这台设备的名称和类型；然后是显示大小（仅车上）、**Language**（语言）、**Ask with**（这块屏幕的 Ask 问哪个 agent；[屏幕直接问用户自己的 agent](2026-10-18-agent-from-the-screen.zh.md)）、**Media path**（媒体路径），即这块屏幕下一个流走的路径，家庭网络开着却没有应答时附上原因和 **Check**（检查）（[局域网直连播放](2026-10-12-lan-direct-play.zh.md)），以及默认收起的 **More**（更多），里面是 **Home network**（家庭网络）的开关、远程直连没有应答的原因（[媒体离开 Worker](../architecture/2026-10-13-media-off-the-worker.zh.md)）和 **Microphone**（麦克风）及其测试；最后是 **Forget this screen**（`DELETE /v1/devices/self`），解除它的配对。这几项用设备凭据就够了。
+- **Your Yolo（你的 Yolo）**，每一部分是一行，写明有几个，点开后在原地展开：设备（每台写明类型、是否在线、上次播放走的路径，以及不是用户本人时谁在那里看；一个 Edit 在原地打开名称、带图标的分段类型选择、**Who watches here**（谁在这里看，即这块屏幕的默认档案）和 Remove）、**Who watches**（谁在看），即档案列表（用户本人的在最前，其他每个可以改名，写明它的屏幕，并有 Remove，会删掉它的历史；一个输入框可以添加档案；[每屏会话](../architecture/2026-10-31-screen-sessions.zh.md)）、已连接的 agent（每个 OAuth 客户端一行，可撤销）和**重置图片链接**（让 agent 拿到过的每个封面链接都失效；[封面图片](2026-10-07-remote-mcp-server.zh.md#cover-images)）、语言（设为自动的每块屏幕显示的语言，以及用户说的几种语言，排第一的在前，带上移、移除，以及每种可添加语言的按钮；[语音输入](2026-10-18-agent-from-the-screen.zh.md#voice-input)）、分享链接（[分享链接](2026-10-20-share-links.zh.md)）、passkey（列出、再添加一个、除最后一个外都可移除）、媒体路径（家庭网络的状态和节点地址，可以立即检查；远程直连播放的开关；中转的模式），以及退出登录。它们使用需要用户本人 passkey 会话的[用户本人的路由](../architecture/2026-10-07-v1-http-api.zh.md#owner-routes)，从不使用设备凭据。登录在页面里用现有的 `/auth/passkey/*` 接口跑 WebAuthn，所以播放不会中断；车的浏览器可能用不了 passkey，所以车上还会显示一个二维码，用手机扫码即可在手机上打开这些设置。
 - **About（关于）**：版本和提交、媒体节点的状态和版本，以及 `/diag`。
 
-每一行只说一件事：它的名称、几个字的状态，只在用户本人有事可做时才给出解决办法；只在排查问题时才看的细节（证书日期、路由器映射方式）交给 `yolo doctor`。开和关都用开关。几个选项的选择放在名称旁边，面板窄时换到名称下面。这个面板触屏和键盘都能用：48 px 的行里放 40 px 的触控目标，因为设置是停车时改的（[设计原则](../architecture/2026-07-13-in-car-design-principles.zh.md)），没有需要悬停的操作，焦点留在面板里，用 Escape、明显的 Close（以及点面板旁边）离开，返回键也会关闭它。破坏性的操作在原地再问一次（「Remove?」），而不是再弹出一个对话框。
+改变条目怎么播的设置不在这里，而在播放器的齿轮菜单里（[设计原则](../architecture/2026-07-13-in-car-design-principles.zh.md)）。这个面板以前全部摊开，大约有七屏长，播放器的齿轮打开的也是它，所以里面什么都没法一眼找到。每一行只说一件事：它的名称、几个字的状态，只在用户本人有事可做时才给出解决办法；只在排查问题时才看的细节（证书日期、路由器映射方式）交给 `yolo doctor`。开和关都用开关。几个选项的选择放在名称旁边，面板窄时换到名称下面。这个面板触屏和键盘都能用：48 px 的行里放 40 px 的触控目标，因为设置是停车时改的（[设计原则](../architecture/2026-07-13-in-car-design-principles.zh.md)），没有需要悬停的操作，焦点留在面板里，用 Escape、明显的 Close（以及点面板旁边）离开，返回键也会关闭它。破坏性的操作在原地再问一次（「Remove?」），而不是再弹出一个对话框。
 
 ### 配对浏览器
 

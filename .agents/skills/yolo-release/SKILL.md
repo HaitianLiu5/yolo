@@ -76,7 +76,7 @@ git push origin main vX.Y.Z
 gh release create vX.Y.Z --title "Yolo X.Y.Z" --notes "<the section's prose>"
 ```
 
-On a Mac, upload both Apple apps from the tag for TestFlight, and report each build number and the state the script ends with: `processed` once App Store Connect has an API key in `Local.xcconfig`, otherwise only `uploaded`, which the maintainer confirms in TestFlight:
+Where the [local release builder](../../notes/implemented/process/2026-12-26-local-release-builder.md) runs (`npm run yolo -- builder status` on the maintainer's Mac), pushing the tag is enough: it checks the tag, uploads both Apple apps, and creates the GitHub Release if `gh release create` has not, then reports on the tag's commit status; skip the commands below and report what it reports. Otherwise, on a Mac, upload both Apple apps from the tag for TestFlight, and report each build number and the state the script ends with: `processed` once App Store Connect has an API key in `Local.xcconfig`, otherwise only `uploaded`, which the maintainer confirms in TestFlight:
 
 ```sh
 clients/apple/archive.sh tvos

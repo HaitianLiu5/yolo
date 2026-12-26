@@ -67,8 +67,8 @@ function createPictureControls(doc, win = globalThis) {
     event.stopPropagation();
     void toggleFullscreen();
   });
-  buttons.airplay?.addEventListener("click", (event) => {
-    event.stopPropagation();
+  // In the gear's menu, which closes after it (player-menu.js).
+  buttons.airplay?.addEventListener("click", () => {
     current?.video?.webkitShowPlaybackTargetPicker?.();
   });
   doc.addEventListener("fullscreenchange", syncState);

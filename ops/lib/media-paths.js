@@ -5,7 +5,7 @@
 // the owner's own Cloudflare account, so automatic and on are information;
 // only the relay off with no direct path at all fails.
 
-const PATH_WORDS = { lan: "the home network", wan: "remote direct play", relay: "the relay" };
+const PATH_WORDS = { lan: "the home network", tailnet: "Tailscale", wan: "remote direct play", relay: "the relay" };
 
 const streamsText = (streams) => (streams && Number.isFinite(streams.relay)
   ? `; ${streams.relay} relay ${streams.relay === 1 ? "stream" : "streams"} in the last ${streams.days ?? 7} days`
@@ -23,7 +23,7 @@ export function routerSteps(remote = {}) {
   return `On the router${forward.gateway ? ` (${forward.gateway})` : ""}: turn on UPnP, or forward TCP port ${port} to ${to}, set WAN_MAPPING=manual in .env, and run npm run yolo -- service restart node (skills/yolo-deploy lists router-specific steps)`;
 }
 
-const directPaths = (media) => ({ lan: media?.lan?.status === "ready", wan: media?.remote?.status === "ok" });
+const directPaths = (media) => ({ lan: media?.lan?.status === "ready", tailnet: media?.tailnet?.status === "ready", wan: media?.remote?.status === "ok" });
 
 /** doctor's `worker.relay` check: { id, status, message, fix? }. */
 export function relayCheck(media) {
@@ -35,7 +35,7 @@ export function relayCheck(media) {
   if (mode === "on") {
     return { id: "worker.relay", status: "info", message: `The relay is on: the last path for screens no direct path reaches${streamsText(media?.streams)}` };
   }
-  if (!direct.lan && !direct.wan) {
+  if (!direct.lan && !direct.tailnet && !direct.wan) {
     return {
       id: "worker.relay", status: "fail",
       message: "The relay is off and no direct path works: no screen can play",
@@ -45,7 +45,7 @@ export function relayCheck(media) {
   if (!direct.wan) {
     return {
       id: "worker.relay", status: "warn",
-      message: "The relay is off and remote direct play is not reachable: screens play only at home, over the home network",
+      message: `The relay is off and remote direct play is not reachable: screens play only over the home network${direct.tailnet ? " or Tailscale" : ""}`,
       fix: `The owner sets Relay to Automatic in Settings › Media paths, or: ${routerSteps(media?.remote)}`,
     };
   }
@@ -65,7 +65,7 @@ export function mediaStep(operator) {
   const direct = directPaths(media);
   const mode = media.relayMode ?? (media.relay === false ? "off" : "auto");
   const relayWorks = mode !== "off" && operator.node?.reachable === true;
-  const working = [direct.lan ? "lan" : null, direct.wan ? "wan" : null, relayWorks ? "relay" : null].filter(Boolean);
+  const working = [direct.lan ? "lan" : null, direct.tailnet ? "tailnet" : null, direct.wan ? "wan" : null, relayWorks ? "relay" : null].filter(Boolean);
   const listed = working.map((path) => (path === "wan" && media.remote?.origin ? `${PATH_WORDS.wan} (reachable from outside at ${media.remote.origin})` : path === "relay" ? `${PATH_WORDS.relay} (${mode}, through the tunnel)` : PATH_WORDS[path]));
   if (direct.wan) return { id: "media", status: "ok", message: `Media paths that work: ${listed.join(", ")}` };
   const router = routerSteps(media.remote);

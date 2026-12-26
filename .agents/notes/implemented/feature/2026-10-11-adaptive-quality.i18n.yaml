@@ -2,18 +2,18 @@
 # section, a hash of its English and Chinese blocks outside code blocks and generated regions.
 # After editing either side, bring the other along and re-record with:
 #   npm run verify-translation-pairing -- --write .agents/notes/implemented/feature/2026-10-11-adaptive-quality.md
-/agent-note-adapt-quality-a-lower-rate-replaces-the-stream-a-higher-one-waits-for-the-next:
-  en: e55f9d52f678651d
-  zh: 7d2844c255190559
-/agent-note-adapt-quality-a-lower-rate-replaces-the-stream-a-higher-one-waits-for-the-next/problem:
+/agent-note-adapt-quality-a-lower-rate-replaces-the-stream-a-higher-one-waits-unless-it-is-far-higher:
+  en: 6a25d7cc1080a805
+  zh: caf3dc1fc89febde
+/agent-note-adapt-quality-a-lower-rate-replaces-the-stream-a-higher-one-waits-unless-it-is-far-higher/problem:
   en: c85dd092fff3a6bb
   zh: d2e74aa1ab697585
-/agent-note-adapt-quality-a-lower-rate-replaces-the-stream-a-higher-one-waits-for-the-next/decision:
-  en: 846d314535301800
-  zh: f2d42edeff25da19
-/agent-note-adapt-quality-a-lower-rate-replaces-the-stream-a-higher-one-waits-for-the-next/alternatives-considered:
-  en: ab3d10b1962359d3
-  zh: 742dd55574da3214
-/agent-note-adapt-quality-a-lower-rate-replaces-the-stream-a-higher-one-waits-for-the-next/consequences:
-  en: de5aff8fe2573445
-  zh: 6946f119212dfd51
+/agent-note-adapt-quality-a-lower-rate-replaces-the-stream-a-higher-one-waits-unless-it-is-far-higher/decision:
+  en: d277a09d7eafa23e
+  zh: 8ea3c555be43a9b2
+/agent-note-adapt-quality-a-lower-rate-replaces-the-stream-a-higher-one-waits-unless-it-is-far-higher/alternatives-considered:
+  en: 1d50da0db5205b4b
+  zh: 2986b05ce2ae39a6
+/agent-note-adapt-quality-a-lower-rate-replaces-the-stream-a-higher-one-waits-unless-it-is-far-higher/consequences:
+  en: 35b68280c2f7129f
+  zh: 8611f2c4702deb97

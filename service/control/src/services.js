@@ -585,7 +585,7 @@ export function createServices({
     // Without startAt the Hub resumes: Yolo's history first, then the
     // source's own watch position, then the start. `requester` is the paired
     // device whose credential asks (/v1 only; agents have none); `network`
-    // is how that device reaches the node now ("lan", "wan", or "relay").
+    // is how that device reaches the node now ("lan", "tailnet", "wan", or "relay").
     // Without `device`, the asking screen when it plays, else the default
     // rule's (Agent Note 2026-10-31-screen-sessions). A named screen that
     // someone else is using is refused with screen_busy unless `replace`.

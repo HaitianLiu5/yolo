@@ -77,11 +77,13 @@ A per-screen queue wins over one shared queue with a "plays where" on each item,
 
 ### Continue here
 
-"Continue from another screen" is the first row of every home screen that can play ([`browse.js`](../../../../clients/player/src/browse.js)): up to three sessions of other screens, each with the screen's name, the item's picture and title, the position, and how long ago (`continueCandidates()` in [`store.js`](../../../../clients/player/src/store.js)). It lists the sessions of the owner's profile and of the screen's own default profile that have an item not finished, newest first, offline screens' included: a parked car's session is there with the position of its last report. When the screen's own session was continued elsewhere, that screen's session comes first under "Continued on …".
+The player's home has one row, **Continue Watching**, for what this profile watched last on any screen, the last watched first (`continueWatching()` in [`store.js`](../../../../clients/player/src/store.js), drawn by [`browse.js`](../../../../clients/player/src/browse.js)). A card whose item waits or plays on another screen names that screen, and one tap on it continues that session here; any other card resumes from the history. The sessions it offers (`continueCandidates()`) are those of the owner's profile and of the screen's own default profile that have an item not finished, offline screens' included: a parked car's session is there with the position of its last report. What plays now goes first, then everything by when it was watched. A remote, which cannot play, has only the history.
 
-One item gets one card. A session marked `handedTo` is not listed: the screen that continued it has the item now, and continuing the old session would start it again at the old position and leave that screen playing. Of several sessions of one profile on the same item, only the newest is listed. "Continue watching" leaves out what the row above it offers (`offeredSources()` in [`store.js`](../../../../clients/player/src/store.js), `notOffered()` in [`Sessions.swift`](../../../../clients/apple/YoloKit/Sources/YoloKit/Sessions.swift)), unless the session is another profile's, whose progress is not this profile's. A live item's card says "Live" only while its session is in use: a live stream left a while ago may have ended ([a library of events](../feature/2026-11-06-event-libraries.md)).
+One item gets one card. A session marked `handedTo` is not offered: the screen that continued it has the item now, and continuing the old session would start it again at the old position and leave that screen playing. Of several sessions of one profile on the same item, only the newest is offered. A history entry has its session when that screen is the last that played the item (the entry's `deviceId`) or plays it now; otherwise the entry's position is the newer one, and the card resumes from it. A session of this profile without an entry shows only while it plays, so an item removed from history does not come back through a session left paused; a home already open reads the history again when such a session starts, so its card stays once that screen pauses. Another profile's sessions, at most three, have cards of their own with the profile's name, since their progress is not this profile's. A live item's card says "Live" only while its session is in use: a live stream left a while ago may have ended ([a library of events](../feature/2026-11-06-event-libraries.md)). Reports change a card's line and progress in place, and never the order of two screens that both play.
 
-The row warms its first session's item where it would start: `POST /v1/playback/warm` takes `{ source, startTime }` entries as well as sources, and the node passes the start to its plugins' `warm()` as `startTime` (an additive field, `startTimes` by source key, which raises no `NODE_PROTOCOL`).
+The Apple apps show the same one row, built by `continueWatching()` in [`Sessions.swift`](../../../../clients/apple/YoloKit/Sources/YoloKit/Sessions.swift).
+
+The row warms its first items, a session's where it would start: `POST /v1/playback/warm` takes `{ source, startTime }` entries as well as sources, and the node passes the start to its plugins' `warm()` as `startTime` (an additive field, `startTimes` by source key, which raises no `NODE_PROTOCOL`).
 
 One tap is `PUT /v1/playback/device` `{ deviceId: <this screen>, from: <that screen> }` (`continueHere()` in [`playback.js`](../../../../clients/player/src/playback.js)). `HubCore.transfer()`, in one step:
 
@@ -177,6 +179,8 @@ The Apple TV and iPhone and iPad apps speak protocol 2 through YoloKit ([Apple T
 
 ## Alternatives considered
 
+**A row of its own for other screens' sessions, first on the player's home.** It shipped first. It put a session left weeks ago above what the owner had just watched here, and asked the owner to know which screen an item was on before knowing where to look. The screen's name on the card says the same without a second row.
+
 **Keep one active device and add "Continue here".** Spotify Connect's model, with a faster transfer. It gives the quick resume but not the independent use: the family's TV and the owner's phone still cannot play at once.
 
 **A shared queue with a target screen on each item.** Every screen's end would have to pick its own items from a list the others also edit, and an item without a target would go to whichever screen ended first. The per-screen queue with a shared Watch Later playlist says the same with less.
@@ -210,7 +214,7 @@ The Apple TV and iPhone and iPad apps speak protocol 2 through YoloKit ([Apple T
 
 ## Testing
 
-Sessions are walked on the local stack with a browser, the iOS app, and the tvOS app paired at once ([agent acceptance](../testing/2026-11-20-agent-acceptance.md)): two screens playing without superseding each other, an agent's pause reaching only its screen, "Continue from another screen" offering the others' sessions and continuing one with its position, subtitles, and queue, the first screen paused with `handedTo` and not resumed by its welcome, Move to asking on `screen_busy`, and the default rule's `device_ambiguous` and `nothing_playing` over MCP.
+Sessions are walked on the local stack with a browser, the iOS app, and the tvOS app paired at once ([agent acceptance](../testing/2026-11-20-agent-acceptance.md)): two screens playing without superseding each other, an agent's pause reaching only its screen, Home offering the others' sessions, each once and in the order watched, and continuing one with its position, subtitles, and queue, the first screen paused with `handedTo` and not resumed by its welcome, Move to asking on `screen_busy`, and the default rule's `device_ambiguous` and `nothing_playing` over MCP.
 
 ## Deferred
 

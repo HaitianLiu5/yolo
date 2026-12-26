@@ -24,6 +24,7 @@ const COMMANDS = {
   upgrade: () => import("./commands/upgrade.js"),
   rollback: () => import("./commands/rollback.js"),
   release: () => import("./commands/release.js"),
+  builder: () => import("./commands/builder.js"),
   tools: () => import("./commands/tools.js"),
   "image-links": () => import("./commands/image-links.js"),
   models: () => import("./commands/models.js"),

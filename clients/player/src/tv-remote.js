@@ -1,3 +1,4 @@
+import { menuBack } from "./player-menu.js";
 import { parseRoute } from "./router.js";
 
 // A TV's remote (Agent Note 2026-10-26-tv-web-client): a smart TV's own web
@@ -24,7 +25,7 @@ const KEY_NAMES = new Map([
   ["MediaFastForward", "forward"], ["MediaRewind", "rewind"], ["MediaTrackNext", "next"], ["MediaTrackPrevious", "previous"],
 ]);
 
-const FOCUSABLE = "button, a[href], input, select, textarea, [tabindex]:not([tabindex='-1'])";
+const FOCUSABLE = "button, summary, a[href], input, select, textarea, [tabindex]:not([tabindex='-1'])";
 // A row's scroll arrows are a mouse's; the remote scrolls a row by moving
 // along its cards.
 const POINTER_ONLY = ".browse-arrow";
@@ -238,6 +239,7 @@ export function initTvRemote({ enabled, showControls, win = window }) {
     }
     showControls();
     if (key === "back") {
+      if (menuBack()) return true;
       app.classList.remove("controls-visible");
       doc.activeElement?.blur();
       return true;

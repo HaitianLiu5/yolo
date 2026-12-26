@@ -367,7 +367,7 @@ export function createMetadata({
   // them, so a library of a thousand files costs few model calls.
   async function identify(source, own) {
     const subject = await subjectOf(source, own);
-    const entry = { hash: subjectHash(subject), identity: null, applied: [], candidates: [] };
+    const entry = { hash: subjectHash(subject), kind: subject.kind, identity: null, applied: [], candidates: [] };
     const known = Object.keys(subject.ids).length > 0;
     if (!known && subject.file && readsClearly(subject.hints)) {
       const byHints = await confirm(structuredClone(subject));
@@ -452,6 +452,23 @@ export function createMetadata({
     return { details, from: "records", match: { plugin: found.plugin, id: found.id, confidence: 1, origin: "owner", from: "records", ...(attribution ? { attributions: [attribution] } : {}) } };
   }
 
+  // Whether the item's source knows the work itself, such as a library's
+  // film, by the kind its cache entry kept. An entry of an earlier release
+  // has none, so the source is asked once.
+  async function sourceKnowsWork(entry, key, own) {
+    if (entry.kind === undefined) {
+      let details;
+      try {
+        details = typeof own === "function" ? await own() : own;
+      } catch {
+        return false;
+      }
+      entry.kind = details?.kind ?? null;
+      cache.set("match", key, entry, MATCHED_MS);
+    }
+    return WORK_KINDS.includes(entry.kind);
+  }
+
   async function drain() {
     if (draining) return;
     draining = true;
@@ -509,7 +526,8 @@ export function createMetadata({
     /**
      * What a play shows: the described title, with the work's display title,
      * series, and poster when the caches already hold a match. Otherwise the
-     * item's identification is queued.
+     * item's identification is queued. An item whose source knows the work
+     * keeps the source's title, as listings and details show it.
      */
     async describe(source, described, ownDetails) {
       if (!registry.list().length) return described;
@@ -522,7 +540,7 @@ export function createMetadata({
       const metadata = await build(entry, key, { cachedOnly: true });
       if (!metadata || metadata.from === null) return described;
       const details = metadata.details;
-      const title = workTitle(details);
+      const title = described.title && (await sourceKnowsWork(entry, key, ownDetails)) ? null : workTitle(details);
       return {
         ...described,
         ...(title ? { title } : {}),
