@@ -112,6 +112,9 @@ const requireProtocol = async (c, next) => {
 
 // The owner's match for an item, as the control plane passes it:
 // { plugin, candidate } or { none: true } (Agent Note 2026-10-25-metadata-plugins).
+// Titles one request may ask for in a screen's language.
+const MAX_TITLES = 200;
+
 function matchQuery(c) {
   const raw = c.req.query("match");
   if (!raw) return null;
@@ -327,6 +330,14 @@ export function createNodeApp({
     const source = sources.require(sourceQuery(c));
     const own = await sources.details(source);
     return c.json(metadata ? await metadata.details(source, own, { match: matchQuery(c), language: c.req.query("language") || null }) : own);
+  });
+  // Listed items' titles in a screen's language, from what the node already
+  // knows; the rest are looked up in the background.
+  v1.post("/titles", async (c) => {
+    const input = await json(c);
+    const items = (Array.isArray(input.items) ? input.items : []).slice(0, MAX_TITLES).map((item) => ({ source: normalizeSource(item?.source), title: String(item?.title ?? ""), kind: item?.kind ?? null }));
+    if (typeof input.language !== "string" || !input.language) throw new YoloError("invalid_request", "language is required");
+    return c.json(metadata ? await metadata.titles(items, input.language) : { titles: items.map(() => null), pending: false });
   });
   v1.get("/metadata/search", async (c) => c.json(metadata
     ? await metadata.search({ query: c.req.query("q"), kind: c.req.query("kind") || null, year: c.req.query("year") || null, limit: c.req.query("limit") })

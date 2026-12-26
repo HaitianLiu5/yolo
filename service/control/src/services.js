@@ -1,6 +1,6 @@
 import {
   CANVAS_LIMITS, CONTROL_ACTIONS, danmakuSettingsPatch, formatTimestamp, isClaimed, isFinished, isHttpUrl, isSourceKey, normalizeSource, OWNER_PROFILE, parseTimestamp, skipTarget, sourceFromRef,
-  sourceKey, toYoloError, YoloError,
+  sourceKey, toYoloError, writtenIn, YoloError,
 } from "@useyolo/core";
 import * as queueStore from "./store/queue.js";
 import * as playlistStore from "./store/playlists.js";
@@ -31,6 +31,9 @@ const SEQUENCE_TIMEOUT_MS = 20_000;
 // A screen's home row waits this long for what follows a finished episode.
 const CONTINUE_TIMEOUT_MS = 5_000;
 const QUEUE_RUN_MAX = 30;
+// Titles come from what the node keeps: a list never waits long for them.
+const TITLES_TIMEOUT_MS = 3_000;
+const MAX_TITLES = 200;
 const HEALTH_TIMEOUT_MS = 3_000;
 // The agent's answer starts at once; its stream then runs for as long as the
 // agent works (Agent Note 2026-10-18-agent-from-the-screen).
@@ -206,8 +209,42 @@ function recordedAnswer(body, { first, record, waitUntil }) {
 // whose default profile's history it reads (Agent Note
 // 2026-10-31-screen-sessions); null for an agent or the owner's pages.
 export function createServices({
-  db, userId, hub, node, allowFrame = async () => true, log = (record) => console.log(record), agent = null, origin = null, requester = null,
+  db, userId, hub, node, allowFrame = async () => true, log = (record) => console.log(record), agent = null, origin = null, requester = null, language = null,
 }) {
+  // Items with their titles in the asking screen's language (`language`,
+  // null for an agent), from what the node knows; `originalTitle` keeps the
+  // one replaced, by which a screen knows the item in the Hub's messages.
+  // Without the node, or from one before it could, they stay as they are.
+  async function inShownLanguage(items) {
+    const wanted = !language ? [] : items.flatMap((item, index) => {
+      if (!item?.title || writtenIn(item.title, language)) return [];
+      try {
+        const source = item.source ?? sourceFromRef(item.id);
+        return source?.plugin ? [{ index, source, title: item.title, kind: item.kind ?? null }] : [];
+      } catch {
+        return [];
+      }
+    }).slice(0, MAX_TITLES);
+    if (!wanted.length) return items;
+    let titles;
+    try {
+      ({ titles } = await node.post("/internal/v1/titles", { items: wanted.map(({ index: _, ...item }) => item), language }, { timeoutMs: TITLES_TIMEOUT_MS }));
+    } catch {
+      return items;
+    }
+    const shown = [...items];
+    wanted.forEach(({ index }, at) => {
+      const found = titles?.[at];
+      if (!found) return;
+      const item = items[index];
+      shown[index] = {
+        ...item, title: found.title, originalTitle: item.title,
+        ...(item.episodeTitle && found.episodeTitle ? { episodeTitle: found.episodeTitle } : {}),
+      };
+    });
+    return shown;
+  }
+
   // The profile whose history a request reads: `profile` (an id or a
   // name) when given, else the asking screen's default, else the owner's.
   // As the store's `owner` (rows.js profileScope()).
@@ -557,18 +594,18 @@ export function createServices({
         return { results: [{ id: text, kind: "url", ...metadata }] };
       }
       const found = await node.get("/internal/v1/library/search", { q: text, type, limit });
-      return { ...found, results: await withHistory(found.results ?? []) };
+      return { ...found, results: await inShownLanguage(await withHistory(found.results ?? [])) };
     },
 
     async browse({ libraryId = null, itemId = null, offset = 0, limit = 50 } = {}) {
       if (itemId) {
         const { parent = null, ...children } = await node.get(`/internal/v1/library/items/${encodeURIComponent(itemId)}/children`);
-        const [shown, ...items] = await withHistory([parent, ...(children.items ?? [])]);
+        const [shown, ...items] = await inShownLanguage(await withHistory([parent, ...(children.items ?? [])]));
         return { ...children, ...(shown ? { parent: shown } : {}), items };
       }
       if (libraryId) {
         const page = await node.get(`/internal/v1/library/${encodeURIComponent(libraryId)}/items`, { offset, limit });
-        return { ...page, items: await withHistory(page.items ?? []) };
+        return { ...page, items: await inShownLanguage(await withHistory(page.items ?? [])) };
       }
       return node.get("/internal/v1/library");
     },
@@ -657,16 +694,30 @@ export function createServices({
         if (error?.code !== "not_found") throw error;
       }
       const items = (sequence?.items ?? []).map((entry) => ({ sourceKey: sourceKey(entry.source), ...entry }));
-      return { title: sequence?.title ?? null, items };
+      const shown = await inShownLanguage(items);
+      // The run is named for its show, as its episodes' titles start.
+      const show = shown.find((item) => item.originalTitle && sequence?.title && item.originalTitle.startsWith(`${sequence.title} S`));
+      const title = show ? show.title.replace(/ S\d+E\d+.*$/, "") : sequence?.title ?? null;
+      return { title, items: shown };
+    },
+
+    // Titles in the asking screen's language, for items the Hub names in
+    // one: { titles: [title or null], pending }.
+    async titles({ items = [] } = {}) {
+      const asked = (Array.isArray(items) ? items : []).slice(0, MAX_TITLES)
+        .map((item) => ({ source: normalizeSource(item?.source), title: String(item?.title ?? "").slice(0, 500) }));
+      if (!language || !asked.length) return { titles: asked.map(() => null), pending: false };
+      const { titles, pending } = await node.post("/internal/v1/titles", { items: asked, language }, { timeoutMs: TITLES_TIMEOUT_MS });
+      return { titles: titles.map((found) => found?.title ?? null), pending: Boolean(pending) };
     },
 
     // Details from the source in Yolo's one shape, merged with the work a
     // metadata plugin matched it to (the owner's own match first; Agent Note
     // 2026-10-25-metadata-plugins), its tracks, the user's progress from
     // Yolo's history (else the source's own record), and the cover Yolo
-    // knows from what plays or from history. `language` is the one the
-    // asking screen shows; without it the work is in the node's.
-    async item({ itemId, language = null } = {}) {
+    // knows from what plays or from history. The work is in the asking
+    // screen's `language`; without it, in the node's.
+    async item({ itemId } = {}) {
       const target = await insightTarget(itemId);
       const key = target.item.id;
       const match = await getItemMatch(db, userId, key);
@@ -1405,7 +1456,7 @@ export function createServices({
       }
       const dismissed = await feedStore.dismissedKeys(db, userId, profile);
       const items = (answer.rows ?? []).flatMap((row) => row.items.filter((item) => !dismissed.has(item.id)));
-      const shown = new Map((await withHistory(items)).map((item) => [item.id, item]));
+      const shown = new Map((await inShownLanguage(await withHistory(items))).map((item) => [item.id, item]));
       const rows = (answer.rows ?? []).map((row) => ({
         ...row,
         items: row.items.map((item) => shown.get(item.id)).filter((item) => item && (item.live?.state === "live" || !item.watched)),
@@ -1442,7 +1493,7 @@ export function createServices({
     async history({ limit, byShow = false, profile = null } = {}) {
       const owner = await viewer(profile);
       const entries = await historyStore.listHistory(db, owner, { limit, byShow });
-      return byShow ? Promise.all(entries.map((entry) => (entry.showKey ? continueShow(entry, owner) : entry))) : entries;
+      return inShownLanguage(byShow ? await Promise.all(entries.map((entry) => (entry.showKey ? continueShow(entry, owner) : entry))) : entries);
     },
 
     async deleteHistory({ sourceKey: key = null, withShow = false, profile = null } = {}) {

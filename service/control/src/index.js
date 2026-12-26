@@ -1,7 +1,7 @@
 import { getOAuthApi, OAuthProvider } from "@cloudflare/workers-oauth-provider";
 import { errorBody, YoloError } from "@useyolo/core";
 import { createOwnerApp } from "./api/owner.js";
-import { createV1App } from "./api/v1.js";
+import { createV1App, shownLanguage } from "./api/v1.js";
 import { AUTHORIZE_PATH, createAuthApp } from "./auth/app.js";
 import { withOriginResource } from "./auth/resource.js";
 import { DEVICE_SCOPES, deviceTokenRequest, withDeviceMetadata } from "./auth/device.js";
@@ -56,9 +56,9 @@ export { Hub } from "./hub/hub.js";
 // origin, which share links start with.
 // `requester` is the paired screen whose own credential asks, which a
 // request that names no screen is for (Agent Note 2026-10-31-screen-sessions).
-function buildServices(env, userId, agent = "owner", origin = null, requester = null) {
+function buildServices(env, userId, agent = "owner", origin = null, requester = null, language = null) {
   return createServices({
-    db: env.DB, userId, hub: hubClient(env, userId), node: createNodeClient(env), allowFrame: frameLimiter(env, `${userId}:${agent}`), agent, origin, requester,
+    db: env.DB, userId, hub: hubClient(env, userId), node: createNodeClient(env), allowFrame: frameLimiter(env, `${userId}:${agent}`), agent, origin, requester, language,
   });
 }
 
@@ -98,7 +98,7 @@ const v1App = createV1App({
     return {
       services: buildServices(
         c.env, props.userId, props.deviceId ? `device:${props.deviceId}` : `client:${auth?.clientId ?? "unknown"}`, publicOrigin(c.env, c.req.raw),
-        props.deviceId ?? null,
+        props.deviceId ?? null, shownLanguage(c.req.raw),
       ),
       // OAuth grants carry their scopes; a device credential's are in props.
       scopes: props.deviceId ? props.scopes ?? [] : auth?.scope ?? [],

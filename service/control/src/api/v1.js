@@ -43,6 +43,12 @@ async function body(c) {
   }
 }
 
+// The language the asking screen shows, or null for a client that says none.
+export function shownLanguage(request) {
+  const tag = request.headers.get(LANGUAGE_HEADER) ?? "";
+  return /^[a-z]{2,3}(-[a-z0-9]{2,8})*$/i.test(tag) && tag.length <= 35 ? tag : null;
+}
+
 // `log` writes device events (one Workers Logs line each); tests capture it.
 export function createV1App({ getContext, issueRealtimeTicket, log = (record) => console.log(record) }) {
   const app = new Hono().basePath("/v1");
@@ -75,11 +81,6 @@ export function createV1App({ getContext, issueRealtimeTicket, log = (record) =>
     await next();
   };
   const svc = (c) => c.get("services");
-  // The language the asking screen shows, or null for a client that says none.
-  const shownLanguage = (c) => {
-    const tag = c.req.header(LANGUAGE_HEADER) ?? "";
-    return /^[a-z]{2,3}(-[a-z0-9]{2,8})*$/i.test(tag) && tag.length <= 35 ? tag : null;
-  };
 
   app.get("/me", read, async (c) => c.json(await svc(c).me()));
   // Who may be watching (Agent Note 2026-10-31-screen-sessions); the
@@ -340,13 +341,16 @@ export function createV1App({ getContext, issueRealtimeTicket, log = (record) =>
     if (isHttpUrl(q)) throw new YoloError("invalid_request", "Use the MCP search tool or POST /v1/queue to resolve URLs");
     return c.json(await svc(c).search({ query: q, type: c.req.query("type") || null }));
   });
+  // Titles in the language the screen shows, for what the Hub's messages
+  // name in one (Agent Note 2026-10-25-metadata-plugins).
+  app.post("/titles", read, async (c) => c.json(await svc(c).titles(await body(c))));
   // What plays after it: its run (a show's episodes, a video's parts) from
   // the item on, for a player's list (Agent Note 2026-10-23-up-next).
   app.get("/library/items/:id/sequence", read, async (c) => c.json(await svc(c).sequence({ itemId: c.req.param("id") })));
   app.get("/library/items/:id/children", read, async (c) => c.json(await svc(c).browse({ itemId: c.req.param("id") })));
   // An item's details, as MCP get_item gives them: any source key, a web
   // video's included (Agent Note 2026-10-25-metadata-plugins).
-  app.get("/library/items/:id", read, async (c) => c.json(await svc(c).item({ itemId: c.req.param("id"), language: shownLanguage(c) })));
+  app.get("/library/items/:id", read, async (c) => c.json(await svc(c).item({ itemId: c.req.param("id") })));
   app.get("/library/items/:id/artwork", read, async (c) => {
     const upstream = await svc(c).artwork(c.req.param("id"), c.req.query("variant") || "poster");
     return new Response(upstream.body, {

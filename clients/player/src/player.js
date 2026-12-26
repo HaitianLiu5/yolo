@@ -48,6 +48,7 @@ import {
   forgetFinished, forgetLeft, forgetPausedHere, leftStream, noteFinished, noteHeard, noteLeft, notePausedHere,
 } from "./unheard.js";
 import { pageFaults } from "./page-faults.js";
+import { shownTitle } from "./titles.js";
 import { notePlaybackDiagnostics } from "./telemetry/playback-diagnostics.js";
 import {
   resolvePlaybackPosition,
@@ -1538,7 +1539,7 @@ export function reopenKept({ sessionId = null, autoplay = true, reason = "bar" }
   }
   if (record.engine === "native") attachPictureControls(player);
   setSeekActions(record.engine === "native");
-  setMediaTitle(record.title);
+  setMediaTitle(shownTitle(state.source, record.title));
   setPlaybackControlsEnabled(true);
   overlay.classList.add("hidden");
   navigate("/play");

@@ -1,5 +1,6 @@
 import { OWNER_PROFILE, sessionInUse } from "@useyolo/core";
 import { state } from "./state.js";
+import { shownItem, shownSession } from "./titles.js";
 
 // What the Hub keeps for every screen and broadcasts to each: this screen's
 // own session (`hub`), every other screen's (`sessions`, by device id;
@@ -13,6 +14,14 @@ import { state } from "./state.js";
 const KEYS = new Set(["hub", "sessions", "queue", "playlists", "canvas"]);
 const listeners = [];
 
+// The Hub names an item once for every screen; this one keeps it in the
+// language it shows (titles.js).
+const inShownLanguage = {
+  hub: shownSession,
+  sessions: (sessions) => sessions && Object.fromEntries(Object.entries(sessions).map(([id, session]) => [id, shownSession(session)])),
+  queue: (queue) => queue?.map?.(shownItem),
+};
+
 /**
  * Writes `changes` (some of hub, sessions, queue, playlists) into `state`, then calls
  * each listener subscribed to one of them, once. `options` reaches the
@@ -22,7 +31,7 @@ export function share(changes, options = {}) {
   const keys = Object.keys(changes);
   for (const key of keys) {
     if (!KEYS.has(key)) throw new Error(`share: ${key} is not shared state`);
-    state[key] = changes[key];
+    state[key] = inShownLanguage[key]?.(changes[key]) ?? changes[key];
   }
   for (const { on, listener } of listeners) {
     if (!on.some((key) => keys.includes(key))) continue;

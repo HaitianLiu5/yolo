@@ -72,6 +72,7 @@ struct RootView: View {
         Text(move.screen.question)
       }
     }
+    .onChange(of: Language.shared.shown) { model.languageChanged() }
     // Outside the cover, which takes the environment from here.
     .environment(\.locale, Language.shared.locale)
   }

@@ -142,7 +142,7 @@ final class Player {
     stalls = StallCounter()
     keptRate = nil
     let item = AVPlayerItem(url: url)
-    if let title = load.stream.title ?? load.item?["title"]?.string {
+    if let title = Titles.shared.shown(load.stream.title ?? load.item?["title"]?.string, of: load.item?["source"]) {
       let metadata = AVMutableMetadataItem()
       metadata.identifier = .commonIdentifierTitle
       metadata.value = title as NSString
@@ -476,7 +476,14 @@ final class Player {
 
   /// What plays, for the controls: its title (an episode's show), and for an
   /// episode the line above it.
-  var title: String? { series?.title ?? current?.item?["title"]?.string ?? current?.stream.title }
+  var title: String? { series?.title ?? shownTitle ?? current?.item?["title"]?.string ?? current?.stream.title }
+
+  /// The item's title in this screen's language (Titles), once Yolo gave it.
+  private(set) var shownTitle: String?
+  func retitle() {
+    let title = Titles.shared.shown(current?.item?["title"]?.string ?? current?.stream.title, of: current?.item?["source"])
+    if title != shownTitle { shownTitle = title }
+  }
   var subtitle: String? {
     guard let item = current?.item else { return nil }
     let season = series?.season ?? item["season"]?.int

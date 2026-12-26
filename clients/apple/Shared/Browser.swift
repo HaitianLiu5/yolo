@@ -103,7 +103,7 @@ final class Browser {
   func kept(detailsOf item: MediaItem) -> ItemDetails? { keptDetails[Self.detailsKey(item)] }
   /// Details are in the language this screen showed when it asked.
   private static func detailsKey(_ item: MediaItem) -> String { "\(Language.shared.shown.rawValue) \(item.id)" }
-  func kept(childrenOf item: MediaItem) -> Children? { keptChildren[item.id] }
+  func kept(childrenOf item: MediaItem) -> Children? { keptChildren[Self.detailsKey(item)] }
 
   func details(of item: MediaItem) async throws -> ItemDetails {
     let key = Self.detailsKey(item)
@@ -113,8 +113,9 @@ final class Browser {
   }
 
   func children(of item: MediaItem) async throws -> Children {
+    let key = Self.detailsKey(item)
     let children = try await api.children(of: item)
-    keptChildren[item.id] = children
+    keptChildren[key] = children
     return children
   }
 
