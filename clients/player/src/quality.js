@@ -61,6 +61,14 @@ export const QUALITY_POLICY = Object.freeze({
   healthyBufferSeconds: 30,
   upHeadroom: 1.6,
   upSustainMs: 90_000,
+  // No kept step up for two minutes after a step down. A step down within
+  // five minutes of a step up doubles the wait for the next kept step up, to
+  // at most fifteen minutes, so a link at the edge of a rung does not swing
+  // between it and the next; half an hour without a step down resets it.
+  upMinAfterDownMs: 120_000,
+  oscillationWindowMs: 300_000,
+  upMaxSustainMs: 900_000,
+  penaltyResetMs: 1_800_000,
   // The eager step up (see the top of this file).
   eagerSustainMs: 10_000,
   eagerBufferSeconds: 8,
@@ -70,9 +78,9 @@ export const QUALITY_POLICY = Object.freeze({
   eagerFilledShare: 0.4,
   eagerPerItem: 2,
   eagerAfterDownMs: 10 * 60_000,
-  // How long a step down's rate plays without a stall before later streams
-  // start there.
-  keepDownAfterMs: 90_000,
+  // How long a step's rate, down or eagerly up, plays without a stall
+  // before later streams start there.
+  keepAfterMs: 90_000,
   // The monitor looks about every second, and not while paused: a longer gap
   // starts that wait over, since nothing played through it.
   steadyGapMs: 5_000,
@@ -171,6 +179,8 @@ export function createQualityController({ now = () => Date.now(), policy = QUALI
   let eagerSteps = 0;
   let trialDirection = "down";
   let lastDownAt = -Infinity;
+  let lastUpAt = -Infinity;
+  let sustainMs = policy.upSustainMs;
   const history = [];
 
   const rungBelow = (kbps) => [...ladder].reverse().find((rung) => rung < kbps) ?? null;
@@ -372,6 +382,7 @@ export function createQualityController({ now = () => Date.now(), policy = QUALI
       else bufferingSince = 0;
       if (buffering || t - observedAt > policy.steadyGapMs) steadySince = t;
       observedAt = t;
+      if (t - lastDownAt > policy.penaltyResetMs) sustainMs = policy.upSustainMs;
       // A requested stream that never came is given up after a minute.
       if (pending && t - pendingAt > PENDING_TIMEOUT_MS) pending = null;
       if (!stream || pending) return null;
@@ -405,6 +416,7 @@ export function createQualityController({ now = () => Date.now(), policy = QUALI
       if (insufficient && (stalledLongEnough || drainedLongEnough) && t - lastDownAt >= policy.downCooldownMs) {
         const target = downTarget(throughput, speed);
         if (target != null) {
+          if (t - lastUpAt < policy.oscillationWindowMs) sustainMs = Math.min(policy.upMaxSustainMs, sustainMs * 2);
           lastDownAt = t;
           headroomSince = 0;
           next = null;
@@ -416,7 +428,7 @@ export function createQualityController({ now = () => Date.now(), policy = QUALI
       }
 
       // --- A step down that worked: kept for the next stream --------------
-      if (trial && t - steadySince >= policy.keepDownAfterMs) {
+      if (trial && t - steadySince >= policy.keepAfterMs) {
         trial = false;
         next = { maxVideoKbps: cap };
         return note({
@@ -436,6 +448,7 @@ export function createQualityController({ now = () => Date.now(), policy = QUALI
         eagerSince ||= t;
         if (t - eagerSince >= policy.eagerSustainMs) {
           eagerSteps += 1;
+          lastUpAt = t;
           next = null;
           return decide({
             direction: "up", rebuild: true, maxVideoKbps: leap.maxVideoKbps, fromVideoKbps: stream.videoKbps, throughputKbps: Math.round(throughput),
@@ -464,10 +477,11 @@ export function createQualityController({ now = () => Date.now(), policy = QUALI
       }
       headroomSince ||= t;
       headroomKbps = Math.min(headroomKbps, throughput);
-      if (t - headroomSince < policy.upSustainMs || t - stream.startedAt < policy.upSustainMs) return null;
+      if (t - headroomSince < sustainMs || t - stream.startedAt < sustainMs || t - lastDownAt < policy.upMinAfterDownMs) return null;
       const kept = (eager && carried(startCap(), headroomKbps, speed)) || up;
       headroomSince = 0;
       headroomKbps = Infinity;
+      lastUpAt = t;
       trial = false;
       next = { maxVideoKbps: kept.maxVideoKbps };
       return note({

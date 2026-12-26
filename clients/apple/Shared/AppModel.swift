@@ -506,17 +506,21 @@ final class AppModel {
 
   /// Asks for a new stream of what plays, in place of the one on screen,
   /// with the device's bitrate cap once a stream told it (as the player's
-  /// `requestCap()`); `cap` overrides it for a quality change, and
-  /// `keepRate: false` keeps it from being where later streams start.
-  private func rebuild(at position: Double, reason: String, cap: Int?? = nil, keepRate: Bool = true, network: MediaPath?? = nil, autoplay: Bool? = nil) async -> Bool {
+  /// `requestCap()`); `cap` overrides it for a quality change. A rate named
+  /// is for this stream alone (`keepRate: false`), as the player's requests
+  /// say; where later streams start is what the reports' `health.rate`
+  /// keeps, or the owner's own choice (`keepRate`).
+  private func rebuild(at position: Double, reason: String, cap: Int?? = nil, keepRate: Bool = false, network: MediaPath?? = nil, autoplay: Bool? = nil) async -> Bool {
     guard let paired, let load = player.current, let source = load.item?["source"] else { return false }
     var body: [String: JSONValue] = [
       "source": source, "startTime": .number(position), "reason": .string(reason), "autoplay": .bool(autoplay ?? (player.isPlaying || load.autoplay && reason == "recovery")),
       "sessionId": .string(load.stream.sessionId), "deviceId": (deviceId ?? paired.credential.deviceId).map { .string($0) } ?? .null,
       "network": (network ?? mediaPath?.path).map { .string($0.rawValue) } ?? .null,
     ]
-    if let max = cap ?? quality.requestCap { body["maxVideoKbps"] = max.map { .number(Double($0)) } ?? .null }
-    if !keepRate { body["keepRate"] = false }
+    if let max = cap ?? quality.requestCap {
+      body["maxVideoKbps"] = max.map { .number(Double($0)) } ?? .null
+      if !keepRate { body["keepRate"] = false }
+    }
     do {
       try await APIClient(address: paired.address, credential: paired.credential).play(.object(body))
       return true
@@ -536,9 +540,9 @@ final class AppModel {
   /// (Agent Note 2026-10-11-adaptive-quality).
   private func sampled(_ sample: QualityController.Sample) {
     switch quality.observe(sample, now: seconds) {
-    case .change(let cap, let keepRate):
+    case .change(let cap):
       Task {
-        if !(await rebuild(at: player.position, reason: "quality", cap: .some(cap), keepRate: keepRate)) { quality.abandon() }
+        if !(await rebuild(at: player.position, reason: "quality", cap: .some(cap))) { quality.abandon(now: seconds) }
       }
     case .kept:
       player.keep(rate: quality.rate)
@@ -564,7 +568,7 @@ final class AppModel {
     chosenQuality = cap
     guard let cap, player.current != nil else { return }
     Task {
-      if !(await rebuild(at: player.position, reason: "quality", cap: .some(cap))) { playError = t("Yolo could not change the quality") }
+      if !(await rebuild(at: player.position, reason: "quality", cap: .some(cap), keepRate: true)) { playError = t("Yolo could not change the quality") }
     }
   }
 

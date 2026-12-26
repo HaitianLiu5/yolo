@@ -2,6 +2,7 @@ import { CLIENT_PROTOCOL, CLIENT_PROTOCOL_HEADER } from "@useyolo/core";
 import { t } from "./i18n.js";
 import { requestJson } from "./network.js";
 import { state } from "./state.js";
+import { readStoredJson, writeStoredJson } from "./stored.js";
 
 // The player's side of Yolo's /v1 API
 // (Agent Note 2026-10-07-v1-http-api). Every call carries the device credential
@@ -14,12 +15,8 @@ let credential = load();
 let onUnauthorized = () => {};
 
 function load() {
-  try {
-    const value = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
-    return value?.token ? value : null;
-  } catch {
-    return null;
-  }
+  const value = readStoredJson(STORAGE_KEY);
+  return value?.token ? value : null;
 }
 
 export function getCredential() {
@@ -36,12 +33,8 @@ export function thisDeviceId() {
 
 export function saveCredential(value) {
   credential = value;
-  try {
-    if (value) localStorage.setItem(STORAGE_KEY, JSON.stringify(value));
-    else localStorage.removeItem(STORAGE_KEY);
-  } catch {
-    // Private mode: the credential lives for this page only.
-  }
+  // Private mode: the credential lives for this page only.
+  writeStoredJson(STORAGE_KEY, value || null);
 }
 
 export function setUnauthorizedHandler(handler) {

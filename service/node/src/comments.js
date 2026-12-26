@@ -1,4 +1,4 @@
-import { sourceKey, toYoloError } from "@useyolo/core";
+import { firstAtOrAfter, sourceKey, toYoloError } from "@useyolo/core";
 
 // Timed comments (danmaku) per item on the node (Agent Note 2026-10-13-danmaku).
 // A source's `comments` answers with comments and the span they cover; this
@@ -17,17 +17,6 @@ export const MAX_RANGE_SECONDS = 2 * WINDOW_SECONDS;
 const MAX_ITEMS = 16;
 const MAX_TOTAL_COMMENTS = 200_000;
 const RETRY_MS = 60_000;
-
-function firstAtOrAfter(comments, time) {
-  let low = 0;
-  let high = comments.length;
-  while (low < high) {
-    const middle = (low + high) >> 1;
-    if (comments[middle].t < time) low = middle + 1;
-    else high = middle;
-  }
-  return low;
-}
 
 function merge(left, right) {
   if (!left.length) return right;

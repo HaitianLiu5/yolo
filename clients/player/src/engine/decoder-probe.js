@@ -104,7 +104,7 @@ export function firstStackFrame(error) {
   return frame ? frame.replace(/\b[a-z][a-z0-9+.-]*:\/\/[^\s()]*\/([^\s/()]*)/gi, "$1").slice(0, 200) : null;
 }
 
-// A fault for tests and in-car checks (Agent Note
+// A fault for in-car checks (Agent Note
 // 2026-04-04-canvas-playback-engine): the decoders of one sink fail as a
 // broken hardware decoder does. `fault()` returns the fault in force, if
 // any, `{ atSeconds, remaining }`: the first packet at or after `atSeconds`

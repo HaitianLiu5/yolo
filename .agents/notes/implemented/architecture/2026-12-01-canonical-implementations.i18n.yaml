@@ -1,0 +1,34 @@
+# Bilingual-pair consistency record for 2026-12-01-canonical-implementations.md (.agents/notes/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   npm run verify-translation-pairing -- --write .agents/notes/implemented/architecture/2026-12-01-canonical-implementations.md
+/agent-note-one-implementation-for-each-meaning:
+  en: 7941da693627bcd3
+  zh: 33f79faced5e2233
+/agent-note-one-implementation-for-each-meaning/problem:
+  en: fc547436e11cf385
+  zh: 7369ac0aa931153c
+/agent-note-one-implementation-for-each-meaning/decision:
+  en: 01065f94b03dd7c3
+  zh: ed588ec2914eaba2
+/agent-note-one-implementation-for-each-meaning/decision/the-player-s-browser-storage:
+  en: 77b1af9af6378768
+  zh: 04e94471d992b5e2
+/agent-note-one-implementation-for-each-meaning/decision/what-plugins-share:
+  en: 7c6de929aa6655ba
+  zh: afa8fdef36be9bac
+/agent-note-one-implementation-for-each-meaning/decision/what-the-player-and-the-node-share:
+  en: 4e456e09fd5a71e0
+  zh: 9f549e7c8536c289
+/agent-note-one-implementation-for-each-meaning/decision/what-every-screen-decides-the-same-way:
+  en: 56de7cec2dd8f103
+  zh: f07d72a7a60e2db4
+/agent-note-one-implementation-for-each-meaning/decision/enforcement:
+  en: 358b38b3485041c5
+  zh: d12f9b7bbb8ce0e6
+/agent-note-one-implementation-for-each-meaning/alternatives-considered:
+  en: 7dcf494da0b82b75
+  zh: a8cc887cd964d9eb
+/agent-note-one-implementation-for-each-meaning/consequences:
+  en: 57f31f97bf51152a
+  zh: b0bf794114cf04e2

@@ -1,37 +1,13 @@
 // Upstream HTTP helpers for the media pipeline: bounded retries for transient statuses, a response-header timeout,
 // bounded bodies, and an inactivity timeout for streamed bodies.
 
+import { abortableWait, abortReason, isRetryableStatus, raceWithAbort, readBoundedBytes } from "@useyolo/core";
+
 const silent = { warn() {}, info() {}, debug() {}, error() {} };
 
 export const DEFAULT_UPSTREAM_RESPONSE_TIMEOUT_MS = 15_000;
 export const DEFAULT_UPSTREAM_BODY_MAX_BYTES = 4 * 1024 * 1024;
 const DEFAULT_RETRY_DELAYS_MS = [500, 1_000, 2_000, 4_000, 5_000];
-
-function abortReason(signal, fallback) {
-  return signal?.reason instanceof Error ? signal.reason : fallback;
-}
-
-function isRetryableStatus(status) {
-  // Repeating a denied request with the same credentials/URL cannot repair it.
-  // Media proxies own the one-shot source refresh for 403 responses.
-  return status === 408 || status === 425 || status === 429 || status >= 500;
-}
-
-function wait(delayMs, signal) {
-  if (!delayMs) return Promise.resolve();
-  if (signal?.aborted) return Promise.reject(abortReason(signal, new Error("Fetch aborted")));
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => {
-      signal?.removeEventListener("abort", onAbort);
-      resolve();
-    }, delayMs);
-    const onAbort = () => {
-      clearTimeout(timer);
-      reject(abortReason(signal, new Error("Fetch aborted")));
-    };
-    signal?.addEventListener("abort", onAbort, { once: true });
-  });
-}
 
 function createAttemptController(signal, timeoutMs, label) {
   const controller = new AbortController();
@@ -50,78 +26,14 @@ function createAttemptController(signal, timeoutMs, label) {
   };
 }
 
-function raceWithAbort(promise, signal, fallbackMessage) {
-  if (!signal) return promise;
-  if (signal.aborted) return Promise.reject(abortReason(signal, new Error(fallbackMessage)));
-  return new Promise((resolve, reject) => {
-    let settled = false;
-    const onAbort = () => {
-      if (settled) return;
-      settled = true;
-      reject(abortReason(signal, new Error(fallbackMessage)));
-    };
-    signal.addEventListener("abort", onAbort, { once: true });
-    Promise.resolve(promise).then((value) => {
-      if (settled) return;
-      settled = true;
-      signal.removeEventListener("abort", onAbort);
-      resolve(value);
-    }, (error) => {
-      if (settled) return;
-      settled = true;
-      signal.removeEventListener("abort", onAbort);
-      reject(error);
-    });
-  });
-}
-
 async function readResponseBytes(response, signal, maxBytes, label) {
-  const declaredBytes = Number(response.headers?.get?.("content-length"));
-  if (Number.isFinite(declaredBytes) && declaredBytes > maxBytes) {
-    await response.body?.cancel?.().catch(() => {});
-    const error = new Error(`${label} upstream body exceeds ${maxBytes} bytes`);
-    error.code = "UPSTREAM_BODY_TOO_LARGE";
-    throw error;
-  }
-  if (!response.body?.getReader) {
-    const buffer = Buffer.from(await raceWithAbort(
-      response.arrayBuffer(),
-      signal,
-      "Upstream body read aborted",
-    ));
-    if (buffer.length > maxBytes) {
-      const error = new Error(`${label} upstream body exceeds ${maxBytes} bytes`);
-      error.code = "UPSTREAM_BODY_TOO_LARGE";
-      throw error;
-    }
-    return buffer;
-  }
-  const reader = response.body.getReader();
-  const chunks = [];
-  let totalBytes = 0;
-  try {
-    while (true) {
-      const { done, value } = await raceWithAbort(
-        reader.read(),
-        signal,
-        "Upstream body read aborted",
-      );
-      if (done) break;
-      totalBytes += value.byteLength;
-      if (totalBytes > maxBytes) {
-        const error = new Error(`${label} upstream body exceeds ${maxBytes} bytes`);
-        error.code = "UPSTREAM_BODY_TOO_LARGE";
-        throw error;
-      }
-      chunks.push(Buffer.from(value));
-    }
-    return Buffer.concat(chunks, totalBytes);
-  } catch (error) {
-    try { await reader.cancel(error); } catch {}
-    throw error;
-  } finally {
-    reader.releaseLock();
-  }
+  const bytes = await readBoundedBytes(response, {
+    signal,
+    maxBytes,
+    abortMessage: "Upstream body read aborted",
+    tooLarge: () => Object.assign(new Error(`${label} upstream body exceeds ${maxBytes} bytes`), { code: "UPSTREAM_BODY_TOO_LARGE" }),
+  });
+  return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 }
 
 export async function fetchWithRetry(url, options = {}, {
@@ -163,7 +75,7 @@ export async function fetchWithRetry(url, options = {}, {
     }
 
     const delayMs = retryDelaysMs[Math.min(attempt, retryDelaysMs.length - 1)] || 0;
-    await wait(delayMs, options.signal);
+    await abortableWait(delayMs, options.signal, "Fetch aborted");
   }
 
   if (lastError) throw lastError;

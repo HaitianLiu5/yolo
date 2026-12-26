@@ -22,6 +22,13 @@ function headerValue(value) {
 // URL its rules send through a proxy (Agent Note 2026-10-13-node-egress-proxy).
 export const httpProxyArgs = (proxy) => (proxy ? ["-http_proxy", proxy] : []);
 
+// ffmpeg's options for reading `url`: a read that stalls `readTimeoutUs`
+// gives up, the source's headers, and the egress proxy over HTTP; none for a
+// file on the node's disk.
+export const ffmpegInputOptions = (url, { headers, proxy, readTimeoutUs }) => (/^https?:\/\//i.test(url)
+  ? ["-rw_timeout", String(readTimeoutUs), "-headers", ffmpegHeaders(headers || {}), ...httpProxyArgs(proxy?.(url))]
+  : []);
+
 // ffmpeg's -headers argument: CRLF-terminated lines, with browser-like
 // defaults for headers the source did not set.
 export function ffmpegHeaders(headers = {}) {

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { YoloError } from "@useyolo/plugin-api";
+import { retryAfterMs, srtToVtt, YoloError } from "@useyolo/plugin-api";
 
 // Subtitles of web videos: pick one format
 // per language from yt-dlp's JSON, download it on demand, turn SRT and
@@ -21,10 +21,6 @@ const RATE_LIMIT_ENTRIES = 256;
 // Automatic captions exist in every language YouTube can translate to; only
 // offer the ones people here read.
 const AUTO_CAPTION_LANGUAGES = /^(en|zh)/i;
-
-function srtToVtt(srt) {
-  return `WEBVTT\n\n${String(srt).replace(/^﻿/, "").replace(/\r\n?/g, "\n").replace(/(\d{2}:\d{2}:\d{2}),(\d{3})/g, "$1.$2")}`;
-}
 
 // A whole file before a segmented one (an HLS or DASH subtitle rendition).
 const isWholeFile = (format) => !/m3u8|dash/.test(String(format.protocol || "")) && !format.manifest_url;
@@ -118,16 +114,6 @@ function cleanVtt(content) {
     .replace(/&quot;/g, '"')
     .replace(/&#39;/g, "'")
     .replace(/&nbsp;/g, " ");
-}
-
-// The wait a 429's Retry-After asks for, in milliseconds (seconds or an
-// HTTP date), or null without a usable one.
-function retryAfterMs(value, now = Date.now()) {
-  const text = String(value ?? "").trim();
-  if (!text) return null;
-  if (/^\d+$/.test(text)) return Number(text) * 1000;
-  const at = Date.parse(text);
-  return Number.isFinite(at) ? Math.max(0, at - now) : null;
 }
 
 function rateLimited(url, waitMs) {

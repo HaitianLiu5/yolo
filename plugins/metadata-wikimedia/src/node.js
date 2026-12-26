@@ -1,4 +1,5 @@
-import { createJsonClient, lengthFits, nameConfidence, nameScore, round, wanted, yearOf } from "./fetch-json.js";
+import { lengthFits, nameConfidence, nameScore, roundConfidence, wanted, yearOf } from "@useyolo/plugin-api";
+import { createJsonClient } from "@useyolo/plugin-api/node";
 
 // Official metadata plugin: Wikidata and Wikipedia, with no key (Agent Note
 // 2026-10-25-metadata-plugins). Wikidata knows films and shows by their
@@ -132,7 +133,7 @@ export function createWikimediaMetadata({ fetch, cacheDir = null, language: pref
       candidates.push({
         id: entity.id, kind: want.kind, title: label(entity, languages), ...(year ? { year } : {}),
         ...(want.kind === "episode" ? { season: want.season, episode: want.episode } : {}),
-        confidence: round(nameConfidence(score)), ids: externalIds(entity, want.kind),
+        confidence: roundConfidence(nameConfidence(score)), ids: externalIds(entity, want.kind),
       });
     }
     return candidates.sort((a, b) => b.confidence - a.confidence);

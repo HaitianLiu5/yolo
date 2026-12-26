@@ -1,4 +1,5 @@
 import { state } from "./state.js";
+import { readStoredJson, writeStoredJson } from "./stored.js";
 
 // What this screen did that Yolo may not have heard: a connection that died
 // takes the report with it, and the welcome after it would still show the
@@ -20,22 +21,12 @@ const PAUSED_KEY = "yolo.pausedHere";
 
 // A { sessionId, position } record in the tab's sessionStorage, or null.
 function stored(key) {
-  try {
-    const value = JSON.parse(globalThis.sessionStorage?.getItem(key) ?? "null");
-    return typeof value?.sessionId === "string" ? { sessionId: value.sessionId, position: Math.max(0, Number(value.position) || 0) } : null;
-  } catch {
-    return null;
-  }
+  const value = readStoredJson(key, { session: true });
+  return typeof value?.sessionId === "string" ? { sessionId: value.sessionId, position: Math.max(0, Number(value.position) || 0) } : null;
 }
 
-function store(key, value) {
-  try {
-    if (value) globalThis.sessionStorage?.setItem(key, JSON.stringify(value));
-    else globalThis.sessionStorage?.removeItem(key);
-  } catch {
-    // Storage blocked or full: this page alone remembers it.
-  }
-}
+// Storage blocked or full: this page alone remembers it.
+const store = (key, value) => writeStoredJson(key, value || null, { session: true });
 
 let left = stored(LEFT_KEY);
 let pausedHere = stored(PAUSED_KEY);

@@ -1,6 +1,7 @@
 import { DEVICE_KINDS, REMOTE_CAPABILITIES, CAR_CANVAS_CAPABILITIES, WEB_CANVAS_CAPABILITIES } from "@useyolo/core";
 import { readFingerprintInput, teslaFingerprint } from "./device-fingerprint.js";
 import { browserNativeProbe, displayMaxHeight, nativeCapabilities, nativeVideoSupport, playbackEngineFor } from "./engine/native-support.js";
+import { readStored, writeStored } from "./stored.js";
 
 // Which client this page is (Agent Note 2026-10-11-yolo-web-client). One app
 // has two modes:
@@ -21,7 +22,10 @@ import { browserNativeProbe, displayMaxHeight, nativeCapabilities, nativeVideoSu
 // capabilities, also when its type says browser (Agent Note
 // 2026-10-12-two-playback-engines).
 
-export const KIND_KEY = "yolo.deviceKind";
+const KIND_KEY = "yolo.deviceKind";
+
+// The type the owner chose for this device, as this browser keeps it, or null.
+export const storedKind = () => readStored(KIND_KEY);
 
 /** Whether this browser can run the canvas engine. */
 function canRunCanvas(win = globalThis) {
@@ -52,37 +56,16 @@ function capabilitiesFor(mode, engine, native = null, tesla = false, maxHeight =
   return REMOTE_CAPABILITIES;
 }
 
-function storage(win) {
-  return {
-    get: (key) => {
-      try {
-        return win.localStorage?.getItem(key) ?? null;
-      } catch {
-        return null;
-      }
-    },
-    set: (key, value) => {
-      try {
-        if (value == null) win.localStorage?.removeItem(key);
-        else win.localStorage?.setItem(key, value);
-      } catch {
-        // Private mode: this page only.
-      }
-    },
-  };
-}
-
 /**
  * @param {object} [options]
  * @param {Window} [options.win]
  * @param {(mode: string, previous: string) => void} [options.onChange]
  */
 export function createMode({ win = globalThis, onChange = () => {} } = {}) {
-  const store = storage(win);
   const fingerprint = teslaFingerprint(readFingerprintInput(win));
   const canvas = canRunCanvas(win);
   const native = nativeVideoSupport(browserNativeProbe(win));
-  let kind = store.get(KIND_KEY);
+  let kind = readStored(KIND_KEY);
   let current = modeFor({ kind, tesla: fingerprint.tesla });
   const engine = () => playbackEngineFor({ mode: current, tesla: fingerprint.tesla, canvas, native });
 
@@ -118,7 +101,7 @@ export function createMode({ win = globalThis, onChange = () => {} } = {}) {
     setKind(next) {
       if (!DEVICE_KINDS.includes(next) || next === kind) return;
       kind = next;
-      store.set(KIND_KEY, next);
+      writeStored(KIND_KEY, next);
       const previous = current;
       current = modeFor({ kind, tesla: fingerprint.tesla });
       apply();
@@ -127,7 +110,7 @@ export function createMode({ win = globalThis, onChange = () => {} } = {}) {
     // The device was forgotten: the next pairing guesses again.
     forget() {
       kind = null;
-      store.set(KIND_KEY, null);
+      writeStored(KIND_KEY, null);
     },
   };
 }

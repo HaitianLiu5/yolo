@@ -1,7 +1,8 @@
 import { execFile, spawn } from "node:child_process";
 import { mkdir } from "node:fs/promises";
-import { YoloError } from "@useyolo/plugin-api";
-import { childEnv, cliArgs, findCommand, readLine, requestInput, serverConfig } from "./cli.js";
+import { agentRequestText, YoloError } from "@useyolo/plugin-api";
+import { signalAll } from "@useyolo/plugin-api/node";
+import { agentEnv, cliArgs, findCli, readLine, serverConfig } from "./cli.js";
 
 // Official agent plugin (Agent Note 2026-10-18-agent-from-the-screen): a
 // screen's request goes to the Claude Code the owner already runs and signed
@@ -40,21 +41,12 @@ const STATUS_TIMEOUT_MS = 5_000;
 
 const GROUPS = process.platform !== "win32";
 
-function signalAll(child, signal) {
-  try {
-    if (GROUPS && child.pid) process.kill(-child.pid, signal);
-    else child.kill(signal);
-  } catch {
-    child.kill(signal);
-  }
-}
-
 // Whether Claude Code has a sign-in, as `claude auth status` says: true,
 // false, or null when it says anything else or cannot run. It reads only local
 // state, so true means a login or token is there, not that it still works.
 function readSignedIn(path, env) {
   return new Promise((resolve) => {
-    const child = execFile(path, ["auth", "status", "--json"], { env: childEnv(env), timeout: STATUS_TIMEOUT_MS }, (_error, stdout) => {
+    const child = execFile(path, ["auth", "status", "--json"], { env: agentEnv(env), timeout: STATUS_TIMEOUT_MS }, (_error, stdout) => {
       try {
         const { loggedIn } = JSON.parse(stdout);
         resolve(typeof loggedIn === "boolean" ? loggedIn : null);
@@ -80,7 +72,7 @@ export function createClaudeCodeAgent({
   now = () => Date.now(),
 } = {}) {
   let resolved;
-  const binary = () => (resolved ??= findCommand(command, { env }));
+  const binary = () => (resolved ??= findCli(command, { env }));
   // { session, at } of each screen's last request that finished. A
   // conversation keeps the system prompt it began with, which names its
   // screen, so a conversation belongs to one screen.
@@ -131,7 +123,7 @@ export function createClaudeCodeAgent({
       }
       const child = spawn(path, cliArgs({ server, mcp, device: request.device, language: request.language, model, resume }), {
         cwd: cwd ?? undefined,
-        env: childEnv(env),
+        env: agentEnv(env),
         stdio: ["pipe", "pipe", "pipe"],
         // Its own process group, so stopping it also stops whatever a
         // wrapper script started.
@@ -208,7 +200,7 @@ export function createClaudeCodeAgent({
         reject(new YoloError("internal", `Claude Code failed: ${detail}`, { retryable: true, details: { session, resumed: Boolean(resume), acted, missing: Boolean(resume) && MISSING_SESSION.test(detail) } }));
       });
       child.stdin.on("error", () => {});
-      child.stdin.end(requestInput(request, { resumed: Boolean(resume) }));
+      child.stdin.end(agentRequestText(request, { resumed: Boolean(resume) }));
     });
   }
 

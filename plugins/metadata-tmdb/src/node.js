@@ -1,3 +1,4 @@
+import { lengthFits, nameScore, roundConfidence, wanted, yearOf } from "@useyolo/plugin-api";
 import { ATTRIBUTION, createTmdbClient, image, tmdbLanguage } from "./tmdb.js";
 
 // Official metadata plugin: The Movie Database (Agent Note
@@ -20,49 +21,9 @@ const FILM_RUNTIME = 0.25;
 const MAX_CAST = 12;
 const SEARCH_RESULTS = 5;
 
-// Titles compared without case, punctuation, or spaces.
-const fold = (text) => String(text ?? "").normalize("NFKC").toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, "");
-const yearOf = (date) => (typeof date === "string" && /^\d{4}/.test(date) ? Number(date.slice(0, 4)) : null);
-
-// How well a record's names fit the names the item gave: 1 for the same
-// name, less for one inside the other, 0 for neither.
-function nameScore(names, record) {
-  const own = [record.name, record.original_name, record.title, record.original_title].filter(Boolean).map(fold);
-  let best = 0;
-  for (const name of names.map(fold).filter(Boolean)) {
-    for (const other of own) {
-      if (name === other) best = Math.max(best, 1);
-      else if (other.length > 2 && name.length > 2 && (other.includes(name) || name.includes(other))) best = Math.max(best, 0.75);
-    }
-  }
-  return best;
-}
-
-// Within `share` of `expected` seconds, or null when either is unknown.
-const lengthFits = (seconds, minutes, share) => (seconds > 0 && minutes > 0 ? Math.abs(seconds - minutes * 60) <= minutes * 60 * share : null);
-
-// What the item says it is: from the model's identity, else the parser's hints.
-export function wanted(subject) {
-  const identity = subject.identity;
-  if (identity && identity.kind !== "other") {
-    const show = identity.show ?? {};
-    const names = identity.kind === "movie"
-      ? [identity.originalTitle, identity.title]
-      : [show.originalTitle, show.title];
-    return {
-      kind: identity.kind === "movie" ? "movie" : "episode",
-      names: [...new Set([...names, ...subject.hints.titles].filter(Boolean))],
-      year: identity.kind === "movie" ? identity.year : show.year,
-      season: identity.season,
-      episode: identity.episode,
-    };
-  }
-  const { hints } = subject;
-  const kind = hints.kind === "movie" || (hints.season == null && hints.episode == null && hints.kind !== "episode") ? "movie" : "episode";
-  return { kind, names: hints.titles, year: hints.year, season: hints.season ?? (hints.episode != null ? 1 : null), episode: hints.episode };
-}
-
-const round = (value) => Math.round(Math.min(value, 0.97) * 100) / 100;
+// A record's names, for nameScore(). A film may be one letter ("X", "M"),
+// so every name counts.
+const namesOf = (record) => [record.name, record.original_name, record.title, record.original_title].filter(Boolean);
 
 export function createTmdbMetadata({ key, fetch, cacheDir = null, language: preferred = null } = {}) {
   const tmdb = createTmdbClient({ key, fetch, cacheDir });
@@ -95,7 +56,7 @@ export function createTmdbMetadata({ key, fetch, cacheDir = null, language: pref
     }
     return [...seen.values()].map((record) => {
       const recordYear = yearOf(record.first_air_date ?? record.release_date);
-      let score = nameScore(names, record);
+      let score = nameScore(names, namesOf(record), { minLength: 1 });
       if (year && recordYear) score += recordYear === year ? 0.05 : -0.25;
       return { record, score, year: recordYear };
     }).filter((entry) => entry.score >= 0.5).sort((a, b) => b.score - a.score);
@@ -113,7 +74,7 @@ export function createTmdbMetadata({ key, fetch, cacheDir = null, language: pref
       for (const { record, score, year } of results.slice(0, 3)) {
         const movie = await tmdb.get(`/movie/${record.id}`, { language: lang(language) });
         const fits = lengthFits(subject.duration, movie?.runtime, FILM_RUNTIME);
-        candidates.push({ id: `movie/${record.id}`, kind: "movie", title: record.title, year, confidence: round(fits === false ? Math.min(score, 0.5) : 0.85 + 0.1 * score), ids: { tmdb: `movie/${record.id}` } });
+        candidates.push({ id: `movie/${record.id}`, kind: "movie", title: record.title, year, confidence: roundConfidence(fits === false ? Math.min(score, 0.5) : 0.85 + 0.1 * score), ids: { tmdb: `movie/${record.id}` } });
       }
       return candidates.sort((a, b) => b.confidence - a.confidence);
     }
@@ -129,7 +90,7 @@ export function createTmdbMetadata({ key, fetch, cacheDir = null, language: pref
       candidates.push({
         id: `tv/${record.id}`, kind: "episode", title: record.name, year, season: want.season, episode: want.episode,
         ...(episode?.name ? { episodeTitle: episode.name } : {}),
-        confidence: round(confidence), ids: { tmdb: `tv/${record.id}` },
+        confidence: roundConfidence(confidence), ids: { tmdb: `tv/${record.id}` },
       });
     }
     return candidates.sort((a, b) => b.confidence - a.confidence);
@@ -201,7 +162,7 @@ export function createTmdbMetadata({ key, fetch, cacheDir = null, language: pref
       for (const type of kinds) {
         const found = await tmdb.get(`/search/${type}`, { query, language: lang(language), ...(year ? { [type === "movie" ? "year" : "first_air_date_year"]: year } : {}) });
         for (const record of (found?.results ?? []).slice(0, limit)) {
-          out.push({ id: `${type}/${record.id}`, kind: type === "movie" ? "movie" : "show", title: record.title ?? record.name, year: yearOf(record.release_date ?? record.first_air_date), confidence: round(0.5 + 0.4 * nameScore([query], record)) });
+          out.push({ id: `${type}/${record.id}`, kind: type === "movie" ? "movie" : "show", title: record.title ?? record.name, year: yearOf(record.release_date ?? record.first_air_date), confidence: roundConfidence(0.5 + 0.4 * nameScore([query], namesOf(record), { minLength: 1 })) });
         }
       }
       return out.slice(0, limit);

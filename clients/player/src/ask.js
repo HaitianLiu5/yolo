@@ -3,6 +3,7 @@ import { agentStatus, askedAgent, chooseAgent, chosenAgent, loadAgentStatus, onA
 import { canRecord, createVoiceController } from "./voice.js";
 import { dismissible } from "./dom.js";
 import { language, requestLanguage, t } from "./i18n.js";
+import { readStoredJson, writeStoredJson } from "./stored.js";
 
 // Asking the owner's agent from this screen
 // (Agent Note 2026-10-18-agent-from-the-screen): a few words go to Yolo,
@@ -97,7 +98,6 @@ export function createChat({
   request,
   load,
   list,
-  storage = globalThis.localStorage,
   now = () => Date.now(),
   onChange = () => {},
   onPlayed = () => {},
@@ -110,21 +110,11 @@ export function createChat({
   let generation = 0;
 
   const change = () => onChange(current, Boolean(running && running.conversation === current));
-  const remember = (conversation) => {
-    try {
-      if (conversation.id) storage?.setItem(STORAGE_KEY, JSON.stringify({ id: conversation.id, at: now() }));
-      else storage?.removeItem(STORAGE_KEY);
-    } catch {
-      // Private browsing: the panel starts anew each time.
-    }
-  };
+  // Private browsing: the panel starts anew each time.
+  const remember = (conversation) => writeStoredJson(STORAGE_KEY, conversation.id ? { id: conversation.id, at: now() } : null);
   const remembered = () => {
-    try {
-      const value = JSON.parse(storage?.getItem(STORAGE_KEY) ?? "null");
-      return value && typeof value.id === "string" && now() - Number(value.at) < REMEMBER_MS ? value.id : null;
-    } catch {
-      return null;
-    }
+    const value = readStoredJson(STORAGE_KEY);
+    return value && typeof value.id === "string" && now() - Number(value.at) < REMEMBER_MS ? value.id : null;
   };
 
   function stop() {
@@ -274,7 +264,6 @@ export function createAsk({
   }),
   load = (id) => api(`/v1/agent/conversations/${encodeURIComponent(id)}`, { timeoutMs: 8_000, retries: 0 }),
   list = async () => (await api(`/v1/agent/conversations?limit=${HISTORY_LIMIT}`, { timeoutMs: 8_000, retries: 0 })).conversations,
-  storage,
   mic = doc.getElementById("ask-mic"),
   // Whether Ask opens listening, where it can: in the car.
   speakFirst = () => false,
@@ -342,7 +331,6 @@ export function createAsk({
     request,
     load,
     list,
-    ...(storage !== undefined ? { storage } : {}),
     onChange: render,
     onSignedOut: () => void loadAgentStatus().catch(() => {}),
     onPlayed: () => {

@@ -1,5 +1,6 @@
 import { api } from "./api.js";
 import { t } from "./i18n.js";
+import { readStored, writeStored } from "./stored.js";
 
 // Which of the node's agents this screen asks (Agent Note
 // 2026-10-18-agent-from-the-screen). Each screen keeps its own choice, so the
@@ -13,21 +14,13 @@ const listeners = new Set();
 let status = null;
 
 // The id this screen chose, or null for Yolo's choice.
-export function chosenAgent(storage = globalThis.localStorage) {
-  try {
-    return storage?.getItem(KEY) || null;
-  } catch {
-    return null;
-  }
+export function chosenAgent() {
+  return readStored(KEY) || null;
 }
 
-export function chooseAgent(id, storage = globalThis.localStorage) {
-  try {
-    if (id) storage?.setItem(KEY, id);
-    else storage?.removeItem(KEY);
-  } catch {
-    // A private window: the choice lasts until the page reloads.
-  }
+export function chooseAgent(id) {
+  // A private window: the choice lasts until the page reloads.
+  writeStored(KEY, id || null);
   for (const listener of listeners) listener(status);
 }
 

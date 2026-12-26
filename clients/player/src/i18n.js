@@ -1,5 +1,6 @@
 import { LANGUAGE_COOKIE, languageFromTags } from "@useyolo/core";
 import zhHans from "./locales/zh-Hans.js";
+import { readStored, writeStored } from "./stored.js";
 
 // The player's language (Agent Note 2026-10-26-player-language): English, or
 // Simplified Chinese. Each screen keeps its own choice, as with the agent it
@@ -30,35 +31,21 @@ export const LANGUAGES = Object.freeze([
 // A language this release does not show counts as none.
 const shown = (value) => (LANGUAGES.some((language) => language.value === value) ? value : "");
 
-function kept(key, storage) {
-  try {
-    return shown(storage?.getItem(key) ?? "");
-  } catch {
-    return "";
-  }
-}
-
-function keep(key, value, storage) {
-  try {
-    if (value) storage?.setItem(key, value);
-    else storage?.removeItem(key);
-  } catch {
-    // A private window: the choice lasts until the page reloads.
-  }
-}
+const kept = (key) => shown(readStored(key) ?? "");
 
 /** This screen's choice: "en", "zh-Hans", or "" for Automatic. */
-export function chosenLanguage(storage = globalThis.localStorage) {
-  return kept(KEY, storage);
+export function chosenLanguage() {
+  return kept(KEY);
 }
 
-export function chooseLanguage(value, storage = globalThis.localStorage) {
-  keep(KEY, value, storage);
+// A private window: the choice lasts until the page reloads.
+export function chooseLanguage(value) {
+  writeStored(KEY, value);
 }
 
 /** The account's language as this screen last heard it, or "" for none. */
-export function accountLanguage(storage = globalThis.localStorage) {
-  return kept(ACCOUNT_KEY, storage);
+export function accountLanguage() {
+  return kept(ACCOUNT_KEY);
 }
 
 /**
@@ -88,20 +75,15 @@ let current = resolveLanguage();
  * load. True when the page should load again to show it: never when nothing
  * keeps it, since the next load would only ask again.
  */
-export function learnAccountLanguage(value, storage = globalThis.localStorage) {
+export function learnAccountLanguage(value) {
   const language = shown(value);
-  keep(ACCOUNT_KEY, language, storage);
-  if (accountLanguage(storage) !== language) return false;
-  return resolveLanguage(chosenLanguage(storage), undefined, language) !== current;
+  writeStored(ACCOUNT_KEY, language);
+  if (accountLanguage() !== language) return false;
+  return resolveLanguage(chosenLanguage(), undefined, language) !== current;
 }
 
 /** The language the player shows: "en" or "zh-Hans". */
 export const language = () => current;
-
-/** For tests: show `value` from now on. */
-export function useLanguage(value) {
-  current = value;
-}
 
 /**
  * The language that goes with what this screen says to Yolo: the one chosen

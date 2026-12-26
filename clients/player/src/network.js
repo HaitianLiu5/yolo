@@ -1,7 +1,8 @@
+import { abortableWait, abortReason, isRetryableStatus, raceWithAbort, readBoundedBytes } from "@useyolo/core";
+
 const DEFAULT_TIMEOUT_MS = 15_000;
 const DEFAULT_MAX_BODY_BYTES = 4 * 1024 * 1024;
 const DEFAULT_RETRY_DELAYS_MS = [300, 900];
-const RETRYABLE_STATUSES = new Set([408, 425, 429, 500, 502, 503, 504]);
 
 export class NetworkRequestError extends Error {
   constructor(message, { code = "NETWORK_REQUEST_FAILED", status = null, cause = null } = {}) {
@@ -21,128 +22,16 @@ export function isNetworkFailure(error) {
   return ["REQUEST_TIMEOUT", "NETWORK_REQUEST_FAILED", "HTTP_RETRYABLE"].includes(error.code);
 }
 
-function abortReason(signal, fallback) {
-  return signal?.reason instanceof Error ? signal.reason : fallback;
-}
-
 function isIdempotent(method) {
   return ["GET", "HEAD", "OPTIONS"].includes(String(method || "GET").toUpperCase());
 }
 
-function canRetryStatus(status) {
-  return RETRYABLE_STATUSES.has(status) || status >= 500;
-}
-
-function waitForRetry(delayMs, signal, sleepFn) {
-  if (!signal) return sleepFn(delayMs);
-  if (signal.aborted) return Promise.reject(abortReason(signal, new Error("Request aborted")));
-  return new Promise((resolve, reject) => {
-    let settled = false;
-    const onAbort = () => {
-      if (settled) return;
-      settled = true;
-      reject(abortReason(signal, new Error("Request aborted")));
-    };
-    signal.addEventListener("abort", onAbort, { once: true });
-    Promise.resolve(sleepFn(delayMs)).then(() => {
-      if (settled) return;
-      settled = true;
-      signal.removeEventListener("abort", onAbort);
-      resolve();
-    }, (error) => {
-      if (settled) return;
-      settled = true;
-      signal.removeEventListener("abort", onAbort);
-      reject(error);
-    });
-  });
-}
-
-function raceWithAbort(promise, signal, fallbackMessage) {
-  if (!signal) return promise;
-  if (signal.aborted) return Promise.reject(abortReason(signal, new Error(fallbackMessage)));
-  return new Promise((resolve, reject) => {
-    let settled = false;
-    const onAbort = () => {
-      if (settled) return;
-      settled = true;
-      reject(abortReason(signal, new Error(fallbackMessage)));
-    };
-    signal.addEventListener("abort", onAbort, { once: true });
-    Promise.resolve(promise).then((value) => {
-      if (settled) return;
-      settled = true;
-      signal.removeEventListener("abort", onAbort);
-      resolve(value);
-    }, (error) => {
-      if (settled) return;
-      settled = true;
-      signal.removeEventListener("abort", onAbort);
-      reject(error);
-    });
-  });
-}
-
-async function readBody(response, { maxBytes, label, signal }) {
-  const declaredBytes = Number(response.headers?.get?.("content-length"));
-  if (Number.isFinite(declaredBytes) && declaredBytes > maxBytes) {
-    await response.body?.cancel?.().catch(() => {});
-    throw new NetworkRequestError(`${label} response is too large`, {
-      code: "RESPONSE_TOO_LARGE",
-      status: response.status,
-    });
-  }
-
-  if (!response.body?.getReader) {
-    const bytes = new Uint8Array(await raceWithAbort(
-      response.arrayBuffer(),
-      signal,
-      `${label} body read aborted`,
-    ));
-    if (bytes.byteLength > maxBytes) {
-      throw new NetworkRequestError(`${label} response is too large`, {
-        code: "RESPONSE_TOO_LARGE",
-        status: response.status,
-      });
-    }
-    return bytes;
-  }
-
-  const reader = response.body.getReader();
-  const chunks = [];
-  let totalBytes = 0;
-  try {
-    while (true) {
-      const { value, done } = await raceWithAbort(
-        reader.read(),
-        signal,
-        `${label} body read aborted`,
-      );
-      if (done) break;
-      totalBytes += value.byteLength;
-      if (totalBytes > maxBytes) {
-        throw new NetworkRequestError(`${label} response is too large`, {
-          code: "RESPONSE_TOO_LARGE",
-          status: response.status,
-        });
-      }
-      chunks.push(value);
-    }
-  } catch (error) {
-    try { await reader.cancel(error); } catch {}
-    throw error;
-  } finally {
-    reader.releaseLock();
-  }
-
-  const bytes = new Uint8Array(totalBytes);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return bytes;
-}
+const readBody = (response, { maxBytes, label, signal }) => readBoundedBytes(response, {
+  signal,
+  maxBytes,
+  abortMessage: `${label} body read aborted`,
+  tooLarge: () => new NetworkRequestError(`${label} response is too large`, { code: "RESPONSE_TOO_LARGE", status: response.status }),
+});
 
 async function runAttempt(input, init, {
   timeoutMs,
@@ -185,11 +74,10 @@ export async function requestBytes(input, init = {}, {
   timeoutMs = DEFAULT_TIMEOUT_MS,
   retries = isIdempotent(init.method) ? DEFAULT_RETRY_DELAYS_MS.length : 0,
   retryDelaysMs = DEFAULT_RETRY_DELAYS_MS,
-  retryStatus = canRetryStatus,
+  retryStatus = isRetryableStatus,
   maxBytes = DEFAULT_MAX_BODY_BYTES,
   label = "Request",
   fetchFn = globalThis.fetch,
-  sleepFn = (delayMs) => new Promise((resolve) => setTimeout(resolve, delayMs)),
 } = {}) {
   if (typeof fetchFn !== "function") throw new TypeError("fetch is unavailable");
   const retryCount = Math.max(0, Number(retries) || 0);
@@ -212,7 +100,7 @@ export async function requestBytes(input, init = {}, {
       if (init.signal?.aborted || error?.code === "RESPONSE_TOO_LARGE" || attempt >= retryCount) throw error;
     }
     const delayMs = retryDelaysMs[Math.min(attempt, retryDelaysMs.length - 1)] || 0;
-    await waitForRetry(delayMs, init.signal, sleepFn);
+    await abortableWait(delayMs, init.signal, `${label} aborted`);
   }
   throw lastError || new NetworkRequestError(`${label} failed`);
 }

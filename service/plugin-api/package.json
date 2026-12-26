@@ -10,6 +10,7 @@
   },
   "exports": {
     ".": "./src/index.js",
+    "./node": "./src/node.js",
     "./host": "./src/host.js"
   },
   "dependencies": {

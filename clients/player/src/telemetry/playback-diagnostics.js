@@ -1,3 +1,5 @@
+import { writeStoredJson } from "../stored.js";
+
 // The last playback's technical details for /diag (diag.html): which
 // stream was chosen, the measured throughput and buffer, quality changes and
 // the last error. The player shows none of this; it lives here and in the
@@ -14,11 +16,8 @@ let writeTimer = null;
 function write() {
   writeTimer = null;
   lastWriteAt = Date.now();
-  try {
-    globalThis.localStorage?.setItem(PLAYBACK_DIAGNOSTICS_KEY, JSON.stringify(current));
-  } catch {
-    // Storage full or blocked: diagnostics are best effort.
-  }
+  // Storage full or blocked: diagnostics are best effort.
+  writeStoredJson(PLAYBACK_DIAGNOSTICS_KEY, current);
 }
 
 /**

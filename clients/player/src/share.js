@@ -8,6 +8,7 @@ import { showStatus } from "./status.js";
 import { launching } from "./launch.js";
 import { state } from "./state.js";
 import { t } from "./i18n.js";
+import { readStoredJson, writeStoredJson } from "./stored.js";
 
 // A share link's page, /s/<token> (Agent Note 2026-10-20-share-links): a
 // friend the owner sent the link plays its one item here, without pairing.
@@ -26,21 +27,12 @@ const STREAM_TIMEOUT_MS = 90_000;
 const TRY_AGAIN = [{ label: t("Try again"), onClick: () => location.reload(), primary: true }];
 
 function savedPosition(token) {
-  try {
-    const saved = JSON.parse(localStorage.getItem(`${POSITION_KEY}${token}`) || "null");
-    return Number(saved?.position) > 0 ? saved : null;
-  } catch {
-    return null;
-  }
+  const saved = readStoredJson(`${POSITION_KEY}${token}`);
+  return Number(saved?.position) > 0 ? saved : null;
 }
 
-function savePosition(token, position, duration) {
-  try {
-    localStorage.setItem(`${POSITION_KEY}${token}`, JSON.stringify({ position, duration, at: Date.now() }));
-  } catch {
-    // Private mode: the place lives for this page only.
-  }
-}
+// Private mode: the place lives for this page only.
+const savePosition = (token, position, duration) => writeStoredJson(`${POSITION_KEY}${token}`, { position, duration, at: Date.now() });
 
 /**
  * Plays the shared item. `mode` is this browser's (mode.js), `paths`
