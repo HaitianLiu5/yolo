@@ -214,6 +214,11 @@ actor ArtworkLoader {
     }
   }
 
+  /// A picture already loaded, else nothing.
+  func kept(_ thumbnail: String?, landscape: Bool) -> UIImage? {
+    Artwork.request(for: thumbnail, landscape: landscape, api: api)?.url.flatMap { images[$0.absoluteString] }
+  }
+
   func image(for thumbnail: String?, landscape: Bool) async -> UIImage? {
     guard let request = Artwork.request(for: thumbnail, landscape: landscape, api: api), let key = request.url?.absoluteString else { return nil }
     if let image = images[key] { return image }

@@ -476,23 +476,25 @@ private struct UpNextPanel: View {
       }
       .padding(16)
       if !loaded {
-        VStack(spacing: 4) {
-          ForEach(0..<4, id: \.self) { index in
-            Skeleton(index: index) {
-              HStack(spacing: 12) {
-                RoundedRectangle(cornerRadius: 6).frame(width: 128, height: 72)
-                VStack(alignment: .leading, spacing: 4) {
-                  SkeletonLine(font: .subheadline.weight(.medium), width: 0.9)
-                  SkeletonLine(font: .caption, width: 0.35)
+        // As tall as the panel, whatever the rows come to.
+        ScrollView {
+          VStack(spacing: 4) {
+            ForEach(0..<4, id: \.self) { index in
+              Skeleton(index: index) {
+                HStack(spacing: 12) {
+                  RoundedRectangle(cornerRadius: 6).frame(width: 128, height: 72)
+                  VStack(alignment: .leading, spacing: 4) {
+                    SkeletonLine(font: .subheadline.weight(.medium), width: 0.9)
+                    SkeletonLine(font: .caption, width: 0.35)
+                  }
                 }
+                .padding(8)
               }
-              .padding(8)
             }
           }
+          .padding(.horizontal, 8)
         }
-        .padding(.horizontal, 8)
-        .frame(maxHeight: .infinity, alignment: .top)
-        .clipped()
+        .scrollDisabled(true)
       } else if items.isEmpty {
         Text("Nothing plays after this.")
           .foregroundStyle(.secondary)
