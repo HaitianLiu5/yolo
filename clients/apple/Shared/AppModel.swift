@@ -987,7 +987,7 @@ final class AppModel {
     let round = probeRounds
     firstReach?.cancel()
     let prober = MediaPathProber(server: paired.address)
-    let choice = await prober.choose(media)
+    let choice = await prober.choose(media, measure: announce && !player.isPlaying)
     let changed = choice.path != mediaPath?.path
     mediaPath = choice
     if changed || announce {

@@ -107,6 +107,15 @@ public struct MediaPathChoice: Sendable, Equatable {
   /// From a screen the welcome placed at home: whether the router loops
   /// back to the home's public address (`ok` or `failed`).
   public let hairpin: String?
+  /// What the tailnet carried when this round measured it, in kbps.
+  public let kbps: Int?
+
+  public init(path: MediaPath?, probes: [MediaPath: ProbeOutcome], hairpin: String?, kbps: Int? = nil) {
+    self.path = path
+    self.probes = probes
+    self.hairpin = hairpin
+    self.kbps = kbps
+  }
 
   /// The path below `path` that the last probes found working, else the
   /// relay when it is allowed: where a stream that failed on `path` goes.
@@ -120,7 +129,7 @@ public struct MediaPathChoice: Sendable, Equatable {
 
   /// The same probes with the stream's path moved down to `path`.
   public func movedDown(to path: MediaPath?) -> MediaPathChoice {
-    MediaPathChoice(path: path, probes: probes, hairpin: hairpin)
+    MediaPathChoice(path: path, probes: probes, hairpin: hairpin, kbps: kbps)
   }
 
   /// The `network` report for this choice.
@@ -130,6 +139,7 @@ public struct MediaPathChoice: Sendable, Equatable {
       "reason": .string(reason),
       "probes": .object(Dictionary(uniqueKeysWithValues: probes.map { ($0.key.rawValue, JSONValue.string($0.value.wireValue)) })),
     ]
+    if path == .tailnet, let kbps { fields["kbps"] = .number(Double(kbps)) }
     if let hairpin { fields["hairpin"] = .string(hairpin) }
     return fields
   }
@@ -180,7 +190,8 @@ public struct MediaPathProber: Sendable {
   /// One round. `lanEnabled` is the owner's "Play over the home network"
   /// switch for this screen; `lanTimeout` replaces the LAN probe's 2 seconds,
   /// as for a first probe the system's local network prompt may hold.
-  public func choose(_ media: MediaInfo, lanEnabled: Bool = true, lanTimeout: TimeInterval? = nil) async -> MediaPathChoice {
+  /// `measure` times the tailnet when the round chooses it.
+  public func choose(_ media: MediaInfo, lanEnabled: Bool = true, lanTimeout: TimeInterval? = nil, measure: Bool = false) async -> MediaPathChoice {
     var probes: [MediaPath: ProbeOutcome] = [:]
     await withTaskGroup(of: (MediaPath, ProbeOutcome).self) { group in
       for listener in [media.lan, media.tailnet, media.wan].compactMap({ $0 }) {
@@ -193,7 +204,44 @@ public struct MediaPathProber: Sendable {
       for await (path, outcome) in group { probes[path] = outcome }
     }
     let hairpin: String? = media.wan?.home == true ? Self.hairpin(probes[.wan]) : nil
-    return MediaPathChoice(path: Self.pick(probes, relay: media.relay), probes: probes, hairpin: hairpin)
+    let path = Self.pick(probes, relay: media.relay)
+    var kbps: Int?
+    if measure, path == .tailnet, let listener = media.tailnet { kbps = await speed(of: listener) }
+    return MediaPathChoice(path: path, probes: probes, hairpin: hairpin, kbps: kbps)
+  }
+
+  /// What a listener's path carries, in kbps, from timing its
+  /// `/edge/speed`, as `media-paths.js`: half a megabyte while the
+  /// connection speeds up, then four. Nil when an older node has no such
+  /// answer, or it takes over 1.5 seconds: streams start as they do without
+  /// one, and rise from there.
+  func speed(of listener: MediaListener) async -> Int? {
+    await withTaskGroup(of: Int?.self) { group in
+      group.addTask { await timed(listener) }
+      group.addTask {
+        try? await Task.sleep(for: .seconds(1.5))
+        return nil
+      }
+      let first = await group.next() ?? nil
+      group.cancelAll()
+      return first
+    }
+  }
+
+  private func timed(_ listener: MediaListener) async -> Int? {
+    guard await seconds(listener, bytes: 512 * 1024) != nil else { return nil }
+    let bytes = 4 * 1024 * 1024
+    guard let taken = await seconds(listener, bytes: bytes), taken > 0 else { return nil }
+    return Int(Double(bytes) * 8 / 1000 / taken)
+  }
+
+  private func seconds(_ listener: MediaListener, bytes: Int) async -> Double? {
+    guard let url = URL(string: "\(listener.origin)/edge/speed?bytes=\(bytes)") else { return nil }
+    var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 1.5)
+    request.setValue(server.origin, forHTTPHeaderField: "Origin")
+    let started = now()
+    guard let (data, response) = try? await transport.data(for: request), response.statusCode == 200, data.count == bytes else { return nil }
+    return now().timeIntervalSince(started)
   }
 
   /// The first path in order whose probe answered, else the relay when it
