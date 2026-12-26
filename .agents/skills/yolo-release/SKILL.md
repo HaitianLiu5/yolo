@@ -76,11 +76,11 @@ git push origin main vX.Y.Z
 gh release create vX.Y.Z --title "Yolo X.Y.Z" --notes "<the section's prose>"
 ```
 
-Where the [local release builder](../../notes/implemented/process/2026-12-26-local-release-builder.md) runs (`npm run yolo -- builder status` on the maintainer's Mac), pushing the tag is enough: it checks the tag, uploads both Apple apps, and creates the GitHub Release if `gh release create` has not, then reports on the tag's commit status; skip the commands below and report what it reports. Otherwise, on a Mac, upload both Apple apps from the tag for TestFlight, and report each build number and the state the script ends with: `processed` once App Store Connect has an API key in `Local.xcconfig`, otherwise only `uploaded`, which the maintainer confirms in TestFlight:
+Where the [local release builder](../../notes/implemented/process/2026-12-26-local-release-builder.md) runs (`npm run yolo -- builder status` on the maintainer's Mac), pushing the tag is enough: within seconds it checks the tag, upgrades the maintainer's instance when live upgrades are on (rolling it back if the upgrade fails), creates the GitHub Release if `gh release create` has not, and uploads the Apple apps when they changed. It reports on the tag's commit status (`yolo-builder`, `yolo-builder/apple`); skip the commands below and the upgrade, and report what it reports. Otherwise, on a Mac, upload both Apple apps from the tag for TestFlight, and report each build number and the state the script ends with: `processed` once App Store Connect has an API key in `Local.xcconfig`, otherwise only `uploaded`, which the maintainer confirms in TestFlight:
 
 ```sh
 clients/apple/archive.sh tvos
 clients/apple/archive.sh ios
 ```
 
-Then upgrade the maintainer's own instance with [`skills/yolo-upgrade`](../../../skills/yolo-upgrade/SKILL.md), so every release is exercised on the path owners take.
+Without the builder's live upgrades, upgrade the maintainer's own instance with [`skills/yolo-upgrade`](../../../skills/yolo-upgrade/SKILL.md); either way every release is exercised on the path owners take.
