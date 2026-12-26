@@ -22,6 +22,9 @@ struct PlayerScreen: UIViewControllerRepresentable {
   /// The owner's quality and its choices, as `AppModel` keeps them.
   var chosenQuality: Int?? = nil
   var qualityChoices: [Int] = []
+  /// The size that plays now, and why it is not the best there is.
+  var playingPicture: String?
+  var qualityNote: String?
   var chooseQuality: (Int??) -> Void = { _ in }
   var share: () -> Void = {}
   /// "Move to": the other screens online that play, and the move.
@@ -120,9 +123,10 @@ struct PlayerScreen: UIViewControllerRepresentable {
   /// Auto, the most the media path carries, or a cap, the best first.
   private func qualityMenu() -> UIMenu {
     func choice(_ title: String, _ cap: Int??) -> UIAction {
-      UIAction(title: title, state: chosenQuality == cap ? .on : .off) { _ in chooseQuality(cap) }
+      let on = chosenQuality == cap
+      return UIAction(title: title, subtitle: on ? playingPicture : nil, state: on ? .on : .off) { _ in chooseQuality(cap) }
     }
-    return UIMenu(title: t("Quality"), image: UIImage(systemName: "slider.horizontal.3"), options: .singleSelection, children:
+    return UIMenu(title: t("Quality"), subtitle: qualityNote, image: UIImage(systemName: "slider.horizontal.3"), options: .singleSelection, children:
       [choice(t("Auto"), nil), choice(t("Highest"), .some(nil))] + qualityChoices.reversed().map { choice(AppModel.qualityChoice($0), .some($0)) })
   }
 

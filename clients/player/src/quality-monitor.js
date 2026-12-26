@@ -3,6 +3,7 @@ import { buildFreshPlaybackSessionRequest } from "./playback-recovery.js";
 import { createQualityController, qualitySample } from "./quality.js";
 import { seekStreamPending } from "./seek.js";
 import { state } from "./state.js";
+import { readStored, writeStored } from "./stored.js";
 import { recoveryScheduled, replacedStream } from "./stream-recovery.js";
 import { readStats, summarizeStats } from "./telemetry/engine-stats.js";
 import { notePlaybackDiagnostics } from "./telemetry/playback-diagnostics.js";
@@ -21,12 +22,31 @@ const DIAGNOSE_AFTER_BUFFERING_MS = 8_000;
 // The bitrate a stream needs, over its own, to play without stalls.
 const REQUIRED_HEADROOM = 1.15;
 
+// The owner's quality on this screen, for every video and path until they
+// change it: "highest", a cap in kbps, or nothing for Auto.
+const CHOICE_KEY = "yolo.quality";
+
+function readChoice() {
+  const kept = readStored(CHOICE_KEY);
+  if (kept === "highest") return null;
+  return Number(kept) > 0 ? Number(kept) : undefined;
+}
+
 /** Adaptive quality: one controller for the page, so a cap learned on one stream carries over to the next of this session. */
-export const quality = createQualityController();
+export const quality = createQualityController({ chosen: readChoice() });
+
+/** The choice as the `network` report says it, for the plays Yolo starts here. */
+export const qualityChoice = () => (quality.chosen === undefined ? "auto" : quality.chosen ?? "highest");
+
+function choose(value) {
+  quality.choose(value);
+  writeStored(CHOICE_KEY, value === undefined ? null : qualityChoice());
+  fromPlayer?.choiceChanged?.();
+}
 
 let fromPlayer = null;
 
-/** `position(player)` is where playback is, `playbackRate()` the speed it plays at (player.js). */
+/** `position(player)` is where playback is, `playbackRate()` the speed it plays at, `choiceChanged()` tells Yolo the owner's quality (player.js). */
 export function initQualityMonitor(deps) {
   fromPlayer = deps;
 }
@@ -165,12 +185,12 @@ async function replaceStream(player, decision, sample) {
 }
 
 // The owner chose a quality in the player's menu: a stream of the item at it,
-// from where playback is, and Yolo starts this screen's next streams on the
-// path there. Auto asks for nothing. A refusal leaves the choice as it was.
+// from where playback is, and every later stream here starts at it. Auto asks
+// for nothing. A refusal leaves the choice as it was.
 export async function chooseQuality(cap) {
   await change;
   const before = quality.chosen;
-  quality.choose(cap);
+  choose(cap);
   const player = state.player;
   const playing = state.sessionId;
   logPlayerEvent("quality_chosen", { maxVideoKbps: cap ?? null, auto: cap === undefined });
@@ -181,7 +201,6 @@ export async function chooseQuality(cap) {
       autoplay: state.playbackIntent === "playing",
       reason: "quality",
       maxVideoKbps: cap,
-      keepRate: true,
     })?.body ?? null;
   }, { label: "Quality", reason: "quality" });
   change = asked.catch(() => {}).finally(() => {
@@ -190,7 +209,7 @@ export async function chooseQuality(cap) {
   try {
     await asked;
   } catch (error) {
-    quality.choose(before);
+    choose(before);
     throw error;
   }
 }

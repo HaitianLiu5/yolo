@@ -612,14 +612,15 @@ private struct SettingsMenu: View {
     Menu {
       Menu {
         Picker("Quality", selection: Binding(get: { QualityTag(model.chosenQuality) }, set: { model.chooseQuality($0.cap) })) {
-          Text("Auto").tag(QualityTag.auto)
-          Text("Highest").tag(QualityTag.capped(nil))
+          Text(model.chosenQuality == nil ? model.withPicture(t("Auto")) : t("Auto")).tag(QualityTag.auto)
+          Text(model.chosenQuality == .some(nil) ? model.withPicture(t("Highest")) : t("Highest")).tag(QualityTag.capped(nil))
           ForEach(model.qualityChoices.reversed(), id: \.self) { kbps in
             Text(AppModel.qualityChoice(kbps)).tag(QualityTag.capped(kbps))
           }
         }
+        if let note = model.qualityNote { Section(note) {} }
       } label: {
-        Label(QualityTag(model.chosenQuality).name, systemImage: "slider.horizontal.3")
+        Label(t("Quality: \(model.withPicture(QualityTag(model.chosenQuality).name))"), systemImage: "slider.horizontal.3")
       }
       Menu {
         Picker("Playback Speed", selection: Binding(get: { model.player.player.defaultRate }, set: { rate in
@@ -681,9 +682,9 @@ private struct SettingsMenu: View {
 
     @MainActor var name: String {
       switch self {
-      case .auto: t("Quality: Auto")
-      case .capped(nil): t("Quality: Highest")
-      case .capped(let kbps?): t("Quality: \(AppModel.qualityName(kbps))")
+      case .auto: t("Auto")
+      case .capped(nil): t("Highest")
+      case .capped(let kbps?): AppModel.qualityName(kbps)
       }
     }
   }

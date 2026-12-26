@@ -2,6 +2,30 @@
 
 Each release of Yolo has one section here, newest first. The prose says what changed for an owner; the `yolo-upgrade` block is what `npm run yolo -- upgrade` reads before it asks the owner for approval: the internal protocol, the D1 migrations the release adds, new Worker secrets and node settings, new Cloudflare resources, whether the node restarts, whether a rollback needs the database restored, and the actions only a person can take. The format and the release procedure are in [versions and releases](.agents/notes/implemented/process/2026-10-13-versions-and-releases.md).
 
+## v0.21.1 (2026-12-26)
+
+The quality you choose stays chosen, and Tailscale is used as soon as it answers.
+
+- **A chosen quality is kept on each screen**, for every video, after a reload or a relaunch, on the web, in the car, and in the Apple apps. Choose it once more after this upgrade.
+- **The quality menu says what plays.** Auto and Highest show the picture's size, such as 720p or 4K, and when it is less than you asked for, a line says why.
+- **Away from home over Tailscale**, a browser no longer plays through the relay for up to a minute after you allow local network access. The path row in Settings needs no Check for it.
+- **On a connection too slow for the chosen quality**, a video plays at what the connection carries instead of stalling, returns toward your choice as it improves, and the menu says so.
+- **Far from home**, the connection is measured for longer, so Auto no longer starts at the lowest picture on a fast one.
+- **Upgrade order** is the usual one. There is no migration, and the protocols are unchanged. **Rollback** is the code alone.
+
+```yolo-upgrade
+{
+  "protocol": 1,
+  "migrations": [],
+  "secrets": [],
+  "settings": [],
+  "resources": [],
+  "node": "restart",
+  "rollback": "code",
+  "human": []
+}
+```
+
 ## v0.21.0 (2026-12-26)
 
 What an item is, before it plays, on every screen.

@@ -118,9 +118,9 @@ public struct QualityController: Sendable {
   private var sustain = upSustain
   private var pending: (at: Double, down: Bool, from: Double?)?
 
-  /// The owner's own cap, which adaptive quality leaves alone until the
-  /// owner goes back to Auto: nil for Auto, `.some(nil)` for the most the
-  /// media path carries.
+  /// The owner's own cap: nil for Auto, `.some(nil)` for the most the media
+  /// path carries. Streams ask for it, and nothing goes above it; on a
+  /// connection that cannot carry it the steps below it still apply.
   public private(set) var chosen: Int??
 
   public init() {}
@@ -128,8 +128,14 @@ public struct QualityController: Sendable {
   /// What a rebuild sends as `maxVideoKbps`: nil to leave it out (unknown),
   /// `.some(nil)` to say "no cap".
   public var requestCap: Int?? {
-    if let chosen { return .some(chosen) }
+    if let chosen, !heldBelow { return .some(chosen) }
     return known ? .some(startCap) : nil
+  }
+
+  /// Whether the connection holds this item under the owner's quality.
+  public var heldBelow: Bool {
+    guard let chosen, known, let cap else { return false }
+    return chosen.map { cap < $0 } ?? true
   }
 
   /// Where the next stream on this path starts: a kept step up, else the
@@ -145,7 +151,7 @@ public struct QualityController: Sendable {
 
   /// The rungs worth offering the owner: those under the path's ceiling.
   public var choices: [Int] {
-    Self.ladder.filter { rung in ceiling.map { $0 <= 0 || Double(rung) < $0 } ?? true }
+    Self.ladder.filter { rung in rung == (chosen ?? nil) || (ceiling.map { $0 <= 0 || Double(rung) < $0 } ?? true) }
   }
 
   /// The owner chose a cap (`.some`), or Auto (nil). A cap is a new stream
@@ -223,7 +229,7 @@ public struct QualityController: Sendable {
     if sample.buffering || now - observedAt > Self.steadyGap { steadySince = now }
     observedAt = now
     if let pending, now - pending.at > Self.pendingTimeout { self.pending = nil }
-    guard chosen == nil, pending == nil else { return .keep }
+    guard pending == nil else { return .keep }
     let video = videoKbps ?? 0
     if sample.restBuffered || (sample.remaining.map { $0 < Self.minRemaining } ?? false) {
       insufficientSince = nil
@@ -318,9 +324,10 @@ public struct QualityController: Sendable {
     let top = ceiling.flatMap { $0 > 0 ? $0 : nil }
     let last = Double(Self.ladder[Self.ladder.count - 1])
     var steps: [(cap: Int?, kbps: Double)] = Self.ladder
-      .filter { rung in rung > current && (top.map { Double(rung) < $0 } ?? true) }
+      .filter { rung in rung > current && (top.map { Double(rung) < $0 } ?? true) && ((chosen ?? nil).map { rung <= $0 } ?? true) }
       .map { ($0, Double($0)) }
-    steps.append((nil, top ?? max(Double(current) * 1.5, last)))
+    let limited = (chosen ?? nil).map { limit in !(top.map { Double(limit) >= $0 } ?? false) } ?? false
+    if !limited { steps.append((nil, top ?? max(Double(current) * 1.5, last))) }
     return steps.last { throughput >= ($0.kbps + audioKbps) * speed * Self.upHeadroom }
   }
 

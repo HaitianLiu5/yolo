@@ -129,6 +129,8 @@ final class AppModel {
     danmaku = Danmaku()
     leftStream = LeftStreamDefaults.load()
     lanReached = UserDefaults.standard.bool(forKey: Self.lanReachedKey)
+    chosenQuality = QualityDefaults.load()
+    if let chosenQuality { quality.choose(chosenQuality) }
   }
 
   /// SwiftUI may run the root view's task again; the app starts once.
@@ -413,6 +415,8 @@ final class AppModel {
     )
     let choices = Self.offered(quality.choices)
     if qualityChoices != choices { qualityChoices = choices }
+    lastSample = nil
+    showPicture()
     player.start(load, url: url, base: base, server: paired.address)
     player.retitle()
     if player.series == nil, let api = browser?.api, let json = load.item, let item = MediaItem(playing: json) {
@@ -542,8 +546,8 @@ final class AppModel {
   /// `requestCap()`); `cap` overrides it for a quality change. A rate named
   /// is for this stream alone (`keepRate: false`), as the player's requests
   /// say; where later streams start is what the reports' `health.rate`
-  /// keeps, or the owner's own choice (`keepRate`).
-  private func rebuild(at position: Double, reason: String, cap: Int?? = nil, keepRate: Bool = false, network: MediaPath?? = nil, autoplay: Bool? = nil) async -> Bool {
+  /// keeps, or the owner's own choice, which the `network` report carries.
+  private func rebuild(at position: Double, reason: String, cap: Int?? = nil, network: MediaPath?? = nil, autoplay: Bool? = nil) async -> Bool {
     guard let paired, let load = player.current, let source = load.item?["source"] else { return false }
     var body: [String: JSONValue] = [
       "source": source, "startTime": .number(position), "reason": .string(reason), "autoplay": .bool(autoplay ?? (player.isPlaying || load.autoplay && reason == "recovery")),
@@ -552,7 +556,7 @@ final class AppModel {
     ]
     if let max = cap ?? quality.requestCap {
       body["maxVideoKbps"] = max.map { .number(Double($0)) } ?? .null
-      if !keepRate { body["keepRate"] = false }
+      body["keepRate"] = false
     }
     do {
       try await APIClient(address: paired.address, credential: paired.credential).play(.object(body))
@@ -572,6 +576,8 @@ final class AppModel {
   /// it comes; any other step up only becomes where the next stream starts
   /// (Agent Note 2026-10-11-adaptive-quality).
   private func sampled(_ sample: QualityController.Sample) {
+    lastSample = sample
+    showPicture()
     switch quality.observe(sample, now: seconds) {
     case .change(let cap):
       Task {
@@ -585,7 +591,8 @@ final class AppModel {
   }
 
   /// The owner's quality: nil for Auto, `.some(nil)` for the most the
-  /// media path carries, else a cap in kbps (QualityController.choose).
+  /// media path carries, else a cap in kbps (QualityController.choose). It
+  /// holds for every video on this device until they change it.
   private(set) var chosenQuality: Int??
   private(set) var qualityChoices = AppModel.offered(QualityController.ladder)
 
@@ -595,6 +602,59 @@ final class AppModel {
   private static let pictures = [700: "360p", 1500: "480p", 4000: "720p", 9000: "1080p"]
 
   private static func offered(_ rungs: [Int]) -> [Int] { rungs.filter { pictures[$0] != nil } }
+
+  /// The size that plays now ("720p", "4K"), as the player's menu names it.
+  private(set) var playingPicture: String?
+  /// Why what plays is not the best there is, for the quality menu.
+  private(set) var qualityNote: String?
+  @ObservationIgnored private var lastSample: QualityController.Sample?
+
+  /// Reads the picture on screen, or until its first frame what its source
+  /// said, as the web player's menu does (player-menu.js).
+  private func showPicture() {
+    let size = player.player.currentItem?.presentationSize ?? .zero
+    let profile = player.current?.stream.profile
+    let width = size.width > 0 ? Double(size.width) : profile?["width"]?.number ?? 0
+    let height = size.height > 0 ? Double(size.height) : profile?["height"]?.number ?? 0
+    var lines: Int?
+    if width > 0, height > 0 {
+      let filled = width >= height ? max(height, width * 9 / 16) : width
+      lines = [240, 360, 480, 720, 1080, 1440, 2160].min { abs(Double($0) - filled) < abs(Double($1) - filled) }
+    }
+    let picture = lines.map { $0 == 2160 ? "4K" : "\($0)p" }
+    if playingPicture != picture { playingPicture = picture }
+    let note = noteText(lines: lines, original: profile?["original"]?.bool == true)
+    if qualityNote != note { qualityNote = note }
+  }
+
+  private func noteText(lines: Int?, original: Bool) -> String? {
+    guard let lines else { return nil }
+    // To a tenth of a Mbps, so the note does not change every second.
+    let carried = lastSample.flatMap { $0.sampleCount >= 2 && $0.throughputKbps > 0 ? Self.rate(max(100, Int($0.throughputKbps / 100) * 100)) : nil }
+    if quality.heldBelow, !original {
+      return carried.map { t("The connection is too slow for this quality, at about \($0).") } ?? t("The connection is too slow for this quality.")
+    }
+    if chosenQuality != nil, let carried, let sample = lastSample,
+       let need = player.current?.stream.profile?["videoKbps"]?.number, sample.throughputKbps < need {
+      return t("This connection carries about \(carried), and this picture needs \(Self.rate(Int(need))).")
+    }
+    if original { return chosenQuality == nil ? nil : t("The source has nothing sharper.") }
+    let wanted = (chosenQuality ?? nil).flatMap { Self.pictures[$0] }.flatMap { Int($0.dropLast()) } ?? 2160
+    guard lines < wanted else { return nil }
+    // The relay carries 720p: a smaller picture is the source's own, or a step down's.
+    if lines >= 720, player.current?.stream.network == MediaPath.relay.rawValue {
+      if let next = mediaPath?.path, next != .relay { return t("This video came through the relay, which limits quality. Choose again to switch.") }
+      return t("The relay limits quality.")
+    }
+    return chosenQuality == nil ? nil : t("The source or this screen allows no more.")
+  }
+
+  /// What the menus show for the choice that is on: its name, and the size
+  /// that plays unless the name says it.
+  func withPicture(_ name: String) -> String {
+    guard let playingPicture, playingPicture != name else { return name }
+    return "\(name) · \(playingPicture)"
+  }
 
   /// A cap as the menus name it.
   static func qualityName(_ kbps: Int) -> String { pictures[kbps] ?? rate(kbps) }
@@ -609,12 +669,26 @@ final class AppModel {
   /// The owner chose a quality: a cap is a new stream at it, at the same
   /// position; Auto goes on adapting from what plays.
   func chooseQuality(_ cap: Int??) {
-    quality.choose(cap)
-    chosenQuality = cap
+    let before = chosenQuality
+    keepQuality(cap)
     guard let cap, player.current != nil else { return }
     Task {
-      if !(await rebuild(at: player.position, reason: "quality", cap: .some(cap), keepRate: true)) { playError = t("Yolo could not change the quality") }
+      guard !(await rebuild(at: player.position, reason: "quality", cap: .some(cap))) else { return }
+      keepQuality(before)
+      playError = t("Yolo could not change the quality")
     }
+  }
+
+  /// Keeps the owner's quality here, and tells Yolo, which starts the plays
+  /// others ask for on this screen at it.
+  private func keepQuality(_ cap: Int??) {
+    quality.choose(cap)
+    chosenQuality = cap
+    QualityDefaults.save(cap)
+    showPicture()
+    guard let mediaPath, let realtime else { return }
+    let fields = mediaPath.networkFields(reason: "quality", quality: cap)
+    Task { await realtime.send("network", fields) }
   }
 
   /// What plays after the item on screen: its run from it on (a show's
@@ -1023,7 +1097,7 @@ final class AppModel {
     let changed = choice.path != mediaPath?.path
     mediaPath = choice
     if changed || announce {
-      await connection.send("network", choice.networkFields(reason: "probe"))
+      await connection.send("network", choice.networkFields(reason: "probe", quality: chosenQuality))
     }
     if choice.probes[.lan] == .ok { lanReached = true }
     guard media.lan != nil, choice.probes[.lan] != .ok, !lanReached else {
@@ -1037,7 +1111,7 @@ final class AppModel {
       if long.probes[.lan] == .ok { self.lanReached = true }
       if long.path != self.mediaPath?.path {
         self.mediaPath = long
-        await connection.send("network", long.networkFields(reason: "probe"))
+        await connection.send("network", long.networkFields(reason: "probe", quality: chosenQuality))
       }
       self.scheduleReprobe(after: long, media: media, on: connection)
     }
@@ -1099,7 +1173,7 @@ final class AppModel {
       return
     }
     mediaPath = choice.movedDown(to: next)
-    await connection.send("network", choice.movedDown(to: next).networkFields(reason: "media_error"))
+    await connection.send("network", choice.movedDown(to: next).networkFields(reason: "media_error", quality: chosenQuality))
     _ = paired
     _ = source
     if !(await rebuild(at: position, reason: "recovery", network: .some(next))) {
@@ -1221,6 +1295,25 @@ extension BusyScreen {
   /// "Family is watching Title on Living room TV."
   @MainActor var question: String {
     t("\(profile?.name ?? t("Someone")) is watching \(title ?? t("something")) on \(name).")
+  }
+}
+
+/// The owner's quality on this device: 0 for the highest, a cap in kbps, or
+/// nothing for Auto.
+private enum QualityDefaults {
+  private static let key = "yolo.quality"
+
+  static func load() -> Int?? {
+    guard let kept = UserDefaults.standard.object(forKey: key) as? Int else { return nil }
+    return .some(kept > 0 ? kept : nil)
+  }
+
+  static func save(_ quality: Int??) {
+    if let quality {
+      UserDefaults.standard.set(quality ?? 0, forKey: key)
+    } else {
+      UserDefaults.standard.removeObject(forKey: key)
+    }
   }
 }
 
