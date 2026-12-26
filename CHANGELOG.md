@@ -2,6 +2,29 @@
 
 Each release of Yolo has one section here, newest first. The prose says what changed for an owner; the `yolo-upgrade` block is what `npm run yolo -- upgrade` reads before it asks the owner for approval: the internal protocol, the D1 migrations the release adds, new Worker secrets and node settings, new Cloudflare resources, whether the node restarts, whether a rollback needs the database restored, and the actions only a person can take. The format and the release procedure are in [versions and releases](.agents/notes/implemented/process/2026-10-13-versions-and-releases.md).
 
+## v0.18.2 (2026-12-26)
+
+Adaptive quality follows one set of rules on the web and in the Apple apps, and code that several places had copied now lives once.
+
+- **One adaptive quality on every screen.** The Apple apps now remember a lower quality only after it has played 90 seconds without a stall, as the web player does, and both wait two minutes after a step down before keeping a step up, and longer when the quality swings between two rungs. A quality an Apple app asks for applies to that stream alone, except one the owner chose. Raising quality while playing is as quick as in v0.18.0.
+- **TMDB** sends Yolo's user agent, reports a refused key on a 403 too, and builds its 30-day cache afresh once.
+- **AI subtitle tracks** end with one newline instead of a blank line.
+- **For developers:** shared helpers moved into `@useyolo/plugin-api` (a new `@useyolo/plugin-api/node` entry) and `@useyolo/core`, and `npm run check` now fails on a function copied whole into another file, an undocumented environment variable, an import past a package's layer, browser storage outside the player's `stored.js`, or Apple quality numbers that differ from the player's.
+- **Upgrade order** is the usual one. There is no migration, and the protocols are unchanged. **Rollback** is the code alone.
+
+```yolo-upgrade
+{
+  "protocol": 1,
+  "migrations": [],
+  "secrets": [],
+  "settings": [],
+  "resources": [],
+  "node": "restart",
+  "rollback": "code",
+  "human": []
+}
+```
+
 ## v0.18.1 (2026-12-26)
 
 Plex starts at 720p over Tailscale and away from home, and rises from there, as v0.18.0 meant it to.
