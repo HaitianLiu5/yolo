@@ -31,15 +31,15 @@ struct DetailScreen: View {
         header
         VStack(spacing: 6) {
           facts
-          if let genres = details?.genres, !genres.isEmpty {
-            Text(genres.map(genreName).joined(separator: ", ")).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
-          } else if waiting && described {
+          if let genres = page.genres {
+            Text(genres).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+          } else if waiting && page.described {
             Skeleton { SkeletonLine(font: .subheadline) }.frame(width: 160)
           }
         }
         .padding(.horizontal, CardsAcross.margin)
         HStack(spacing: 12) {
-          PlayButton(position: position, duration: duration) { model.resume(item) }
+          PlayButton(position: page.position, duration: page.duration) { model.resume(item) }
           if downloadable { DownloadButton(item: item) }
         }
         .frame(maxWidth: 480)
@@ -61,7 +61,7 @@ struct DetailScreen: View {
             HStack(spacing: 20) {
               ForEach(ratings, id: \.self) { rating in
                 Label {
-                  Text(rating.value.formatted(.number.precision(.fractionLength(0...1))) + (rating.source.map { " \(ratingSource($0))" } ?? ""))
+                  Text(DetailFacts.rating(rating))
                 } icon: {
                   Image(systemName: rating.source == "you" ? "person.fill" : "star.fill").foregroundStyle(.yellow)
                 }
@@ -71,7 +71,7 @@ struct DetailScreen: View {
           }
           if let people = details?.people, !people.isEmpty {
             PeopleRow(people: people)
-          } else if waiting && described {
+          } else if waiting && page.described {
             PeopleSkeleton()
           }
           information
@@ -116,61 +116,29 @@ struct DetailScreen: View {
 
   private var header: some View {
     DetailHeader(thumbnail: item.thumbnail, meanwhile: showThumbnail) {
-      Text(name).font(show == nil ? .title.bold() : .title3.weight(.semibold))
+      Text(page.name).font(show == nil ? .title.bold() : .title3.weight(.semibold))
         .lineLimit(3).minimumScaleFactor(0.7)
-      if let episode = episodeLine {
+      if let episode = page.episodeLine {
         Text(episode).font(show == nil ? .headline : .title2.bold())
       }
     }
   }
 
-  /// The show's name, or the item's own: in this screen's language once the
-  /// details have it, and what the card said until then.
-  private var name: String {
-    let known = show != nil || item.kind == .episode ? details?.series?.title : details?.title
-    return known ?? show ?? item.title
-  }
-
-  private var episodeLine: String? {
-    guard item.kind == .episode else { return nil }
-    let number = [item.season.map { "S\($0)" }, item.episode.map { "E\($0)" }].compactMap { $0 }.joined(separator: " • ")
-    return [number.isEmpty ? nil : number, details?.series?.episodeTitle ?? item.episodeTitle].compactMap { $0 }.joined(separator: " - ")
-  }
+  private var page: DetailFacts { DetailFacts(item: item, details: details, show: show) }
 
   /// The details are on their way: skeletons keep their places.
   private var waiting: Bool { details == nil && error == nil }
 
-  /// A movie or an episode has genres, ratings, and people; a web video
-  /// seldom does, so nothing holds a place for them.
-  private var described: Bool { item.site == nil }
-
-  private var duration: Double? { details?.duration ?? item.duration }
-
   /// One video to keep offline: not a show or a season, and not live.
   private var downloadable: Bool { item.kind != .show && item.kind != .season && !item.isLive }
-
-  /// Yolo's progress, unless the item was watched to its end.
-  private var position: Double? {
-    let watched = details?.watched ?? item.watched
-    let at = details?.position ?? item.position
-    guard let at, at > 0, !watched || item.progress > 0 else { return nil }
-    return at
-  }
 
   /// The site a web video is on, how long it runs, when it came out, and
   /// its rating in a box, as Infuse's line is.
   private var facts: some View {
     HStack(spacing: 14) {
       if let site = item.site { Text(site) }
-      if let duration, duration > 0 {
-        let minutes = Int(duration / 60)
-        Text(minutes >= 60 ? "\(minutes / 60) h \(minutes % 60) min" : "\(max(1, minutes)) min")
-      }
-      if let released = Self.released(details?.date) {
-        Text(released)
-      } else if let year = details?.year ?? item.year {
-        Text(String(year))
-      }
+      if let runtime = page.runtime { Text(runtime) }
+      if let released = page.released { Text(released) }
       if let rating = details?.contentRating {
         Text(rating).font(.caption.weight(.semibold))
           .padding(.horizontal, 5).padding(.vertical, 1)
@@ -184,15 +152,10 @@ struct DetailScreen: View {
   /// What the source says about it beyond the story: who published it, its
   /// studio, and its audio and subtitles.
   @ViewBuilder private var information: some View {
-    let rows = [
-      (t("Channel"), details?.channel),
-      (t("Studio"), details?.studio),
-      (t("Audio"), details.flatMap { $0.audio.isEmpty ? nil : $0.audio.map { trackName($0.name, language: $0.language) }.joined(separator: ", ") }),
-      (t("Subtitles"), details.flatMap { $0.subtitles.isEmpty ? nil : $0.subtitles.map { trackName($0.name, language: $0.language) }.joined(separator: ", ") }),
-    ].compactMap { label, value in value.map { (label, $0) } }
+    let rows = page.information
     if !rows.isEmpty {
       VStack(alignment: .leading, spacing: 10) {
-        ForEach(rows, id: \.0) { label, value in
+        ForEach(rows, id: \.label) { label, value in
           VStack(alignment: .leading, spacing: 2) {
             Text(label).font(.caption).foregroundStyle(.secondary)
             Text(value).font(.subheadline)
@@ -205,14 +168,6 @@ struct DetailScreen: View {
   /// How wide the page's text runs on an iPad: wider is hard to read.
   static let readable: CGFloat = 820
 
-  /// "2026-10-09" as "Oct 9, 2026"; a year alone is left to the year.
-  static func released(_ date: String?) -> String? {
-    guard let date, date.count == 10, let day = try? Date(date, strategy: .iso8601.year().month().day()) else { return nil }
-    // The day as written, not that midnight in UTC seen from here.
-    var style = Date.FormatStyle.dateTime.month(.abbreviated).day().year().locale(Language.shared.locale)
-    style.timeZone = TimeZone(identifier: "UTC")!
-    return day.formatted(style)
-  }
 }
 
 /// The landscape picture, fading into the page, with the title over it.
@@ -418,20 +373,19 @@ struct EpisodeStrip: View {
 }
 
 /// Play, or Resume at the time Yolo recorded, as Infuse draws it: a light
-/// capsule filled white as far as it played, dark text on it. A position
-/// under half a minute is no place to resume from, so it offers Play.
+/// capsule filled white as far as it played, dark text on it.
 struct PlayButton: View {
   let position: Double?
   let duration: Double?
   let action: () -> Void
 
-  private var resume: Double? { position.flatMap { $0 >= 30 ? $0 : nil } }
+  private var resume: Double? { DetailFacts.resume(position) }
 
   var body: some View {
     Button(action: action) {
       HStack(spacing: 6) {
         if let resume {
-          Text("Resume").fontWeight(.semibold) + Text(" " + Self.clock(resume)).foregroundStyle(.black.opacity(0.6))
+          Text("Resume").fontWeight(.semibold) + Text(" " + DetailFacts.clock(resume)).foregroundStyle(.black.opacity(0.6))
         } else {
           Image(systemName: "play.fill")
           Text("Play").fontWeight(.semibold)
@@ -454,11 +408,6 @@ struct PlayButton: View {
     }
     .buttonStyle(.plain)
   }
-
-  static func clock(_ seconds: Double) -> String {
-    let total = Int(seconds)
-    return String(format: "%02d:%02d:%02d", total / 3600, total / 60 % 60, total % 60)
-  }
 }
 
 /// The cast first, then the crew, in a row that scrolls sideways.
@@ -474,7 +423,7 @@ struct PeopleRow: View {
             VStack(spacing: 6) {
               PersonFace(person: person)
               Text(person.name).font(.caption).lineLimit(2).multilineTextAlignment(.center)
-              Text(Self.part(person))
+              Text(person.part)
                 .font(.caption2).foregroundStyle(.secondary).lineLimit(2).multilineTextAlignment(.center)
             }
             .frame(width: 76)
@@ -484,14 +433,6 @@ struct PeopleRow: View {
       .padding(.horizontal, -CardsAcross.margin)
       .contentMargins(.horizontal, CardsAcross.margin, for: .scrollContent)
     }
-  }
-
-  /// A cast member's character, unless it is their own name (someone who
-  /// plays themself); crew by their job.
-  static func part(_ person: ItemDetails.Person) -> String {
-    if person.role != "cast", person.character == nil { return roleName(person.role) }
-    guard let character = person.character, character != person.name else { return "" }
-    return character
   }
 }
 
@@ -509,15 +450,11 @@ struct PersonFace: View {
           // A portrait's face is near its top.
           Color.clear.overlay(alignment: .top) { Image(uiImage: image).resizable().scaledToFill() }
         } else {
-          Text(initials).font(.headline).foregroundStyle(.secondary)
+          Text(person.initials).font(.headline).foregroundStyle(.secondary)
         }
       }
       .frame(width: 64, height: 64)
       .clipShape(Circle())
       .task(id: person.photo) { image = await model.artwork?.image(for: person.photo, landscape: false) }
-  }
-
-  private var initials: String {
-    person.name.split(separator: " ").prefix(2).compactMap(\.first).map(String.init).joined()
   }
 }

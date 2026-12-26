@@ -1,11 +1,12 @@
+import { formatTimestamp } from "@useyolo/core";
 import { api } from "./api.js";
 import { artworkImage, hydrateArtwork } from "./artwork.js";
 import { dismissible, h, metaLine, runtime } from "./dom.js";
 import { t } from "./i18n.js";
-import { genreName, roleName } from "./labels.js";
+import { genreName, ratingName, roleName } from "./labels.js";
 
 // What an item is (Agent Note 2026-10-25-metadata-plugins): a sheet over the
-// player with its picture, synopsis, and cast with photos, from
+// player, or over the home screen from a card, where it also plays it, with its picture, synopsis, and cast with photos, from
 // GET /v1/library/items/:id. A web upload matched to an episode or a film
 // shows the work, and names the upload it is a copy of; details that came
 // from a database carry its notice, as its terms require.
@@ -29,8 +30,20 @@ function people(list) {
   return h("section", { class: "details-section" }, h("h2", { text: t("Cast and crew") }), row);
 }
 
-/** The sheet's body for an item's details. */
-export function detailsBody(item) {
+const RATING = new Intl.NumberFormat("en", { maximumFractionDigits: 1 });
+const ratings = (list) => (list ?? []).filter((rating) => Number.isFinite(rating.value))
+  .map((rating) => `★ ${RATING.format(rating.value)}${rating.source ? ` ${ratingName(rating.source)}` : ""}`).join(" · ");
+
+// Play, or Resume at the time Yolo recorded; under half a minute is no place
+// to resume from, as on the Apple apps' pages.
+function playButton(item, onPlay) {
+  const { position = 0, watched = false } = item.progress ?? {};
+  const resumes = position >= 30 && !watched;
+  return h("button", { class: "browse-button details-play", type: "button", onclick: onPlay, text: resumes ? t("Resume at {time}", { time: formatTimestamp(position) }) : t("Play") });
+}
+
+/** The sheet's body for an item's details, with Play when `onPlay` is given. */
+export function detailsBody(item, { onPlay = null } = {}) {
   const picture = item.backdrop ?? item.still ?? item.show?.poster ?? item.poster ?? item.thumbnail ?? null;
   const series = item.series;
   const heading = item.kind === "episode" && series?.title ? series.title : item.title;
@@ -43,6 +56,8 @@ export function detailsBody(item) {
     h("h2", { class: "details-title", text: heading ?? t("Untitled") }),
     subtitle ? h("p", { class: "details-subtitle", text: subtitle }) : null,
     meta ? h("p", { class: "details-meta", text: meta }) : null,
+    item.ratings?.length ? h("p", { class: "details-meta", text: ratings(item.ratings) }) : null,
+    onPlay ? playButton(item, onPlay) : null,
     item.description ? h("p", { class: "details-description", text: item.description }) : null,
     item.show?.description && item.show.description !== item.description
       ? h("section", { class: "details-section" }, h("h2", { text: t("About {show}", { show: item.show.title }) }), h("p", { class: "details-description", text: item.show.description }))
@@ -68,8 +83,11 @@ export function createDetails({ dialog, body, closeButton, onClose = () => {} })
   dialog.addEventListener("close", onClose);
 
   return {
-    /** Opens the sheet for the item with source key `itemId`, then fills it. */
-    async show(itemId, { instant = false } = {}) {
+    /**
+     * Opens the sheet for the item with source key `itemId`, then fills it.
+     * `play` plays it from a card; the player's own sheet has none.
+     */
+    async show(itemId, { instant = false, play = null } = {}) {
       const mine = ++asked;
       dialog.classList.toggle("instant", instant);
       body.replaceChildren(h("p", { class: "details-meta", role: "status", text: t("Loading…") }));
@@ -77,7 +95,12 @@ export function createDetails({ dialog, body, closeButton, onClose = () => {} })
       try {
         const item = await api(`/v1/library/items/${encodeURIComponent(itemId)}`, { timeoutMs: 25_000, retries: 0, label: "Item details" });
         if (mine !== asked) return;
-        body.replaceChildren(detailsBody(item));
+        body.replaceChildren(detailsBody(item, {
+          onPlay: play && (() => {
+            close();
+            play();
+          }),
+        }));
         hydrateArtwork(body);
       } catch (error) {
         if (mine === asked) body.replaceChildren(h("p", { class: "details-meta", role: "alert", text: t("Could not load the details: {error}", { error: error.message }) }));

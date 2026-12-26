@@ -289,6 +289,37 @@ extension MediaItem {
 }
 
 extension MediaItem {
+  /// The line under its card on every Apple app. `narrow` is an iPhone
+  /// poster's, which has room for a film's year alone.
+  @MainActor func cardLine(narrow: Bool = false) -> String {
+    let parts: [String?]
+    // A web video: the site it is on, how long it runs, and when it last played.
+    if let site {
+      let played = updatedAt.map { $0.formatted(.relative(presentation: .named, unitsStyle: .abbreviated).locale(Language.shared.locale)) }
+      parts = [site, isLive ? t("Live") : runtime, played]
+    } else {
+      switch kind {
+      case .show:
+        parts = [episodeCount ?? t("Series")]
+      case .episode:
+        parts = [season.map { t("S\($0)") }, episode.map { t("E\($0)") }, runtime]
+      case .event:
+        parts = [eventLine ?? (isLive ? t("Live") : runtime)]
+      default:
+        parts = [year.map(String.init), narrow ? nil : runtime]
+      }
+    }
+    return parts.compactMap { $0 }.joined(separator: " · ")
+  }
+
+  @MainActor private var runtime: String? {
+    guard let duration, duration > 0 else { return nil }
+    let minutes = Int(duration / 60)
+    return minutes >= 60 ? t("\(minutes / 60) h \(minutes % 60) min") : t("\(max(1, minutes)) min")
+  }
+}
+
+extension MediaItem {
   /// A show's episodes, counted.
   @MainActor var episodeCount: String? {
     episodes.map { $0 == 1 ? t("1 episode") : t("\($0) episodes") }

@@ -422,7 +422,7 @@ struct ItemCard: View {
           }
           Text(item.episodeTitle ?? item.title).font(.subheadline).lineLimit(1)
         }
-        Text(card.map { model.continueLine($0) } ?? meta).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+        Text(card.map { model.continueLine($0) } ?? item.cardLine(narrow: !landscape)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
       }
     }
   }
@@ -445,32 +445,6 @@ struct ItemCard: View {
       }
       .clipShape(RoundedRectangle(cornerRadius: landscape ? 12 : 8))
       .contentShape(Rectangle())
-  }
-
-  private var meta: String {
-    // A web video from history: the site it is on and when it last played.
-    if let site = item.site {
-      let played = item.updatedAt.map { $0.formatted(.relative(presentation: .named, unitsStyle: .abbreviated).locale(Language.shared.locale)) }
-      return [site, played].compactMap { $0 }.joined(separator: " · ")
-    }
-    switch item.kind {
-    case .show:
-      return item.episodeCount ?? t("Series")
-    case .episode:
-      let number = [item.season.map { t("S\($0)") }, item.episode.map { t("E\($0)") }].compactMap { $0 }.joined(separator: " · ")
-      return [number.isEmpty ? nil : number, runtime].compactMap { $0 }.joined(separator: " · ")
-    case .event:
-      return item.eventLine ?? (item.isLive ? t("Live") : runtime ?? "")
-    default:
-      // A poster's line is narrow: its year alone, as a library shows it.
-      return (landscape ? [item.year.map(String.init), runtime] : [item.year.map(String.init)]).compactMap { $0 }.joined(separator: " · ")
-    }
-  }
-
-  private var runtime: String? {
-    guard let duration = item.duration, duration > 0 else { return nil }
-    let minutes = Int(duration / 60)
-    return minutes >= 60 ? t("\(minutes / 60) h \(minutes % 60) min") : t("\(max(1, minutes)) min")
   }
 }
 
@@ -734,13 +708,7 @@ struct EpisodesScreen: View {
     title = children.title
     seasons = Season.group(children.items)
     let same = picked ? children.items.first { $0.id == chosen?.id } : nil
-    chosen = same ?? Self.upNext(children.items)
-  }
-
-  /// The episode the page opens on: the first started, else the first
-  /// never played, else the first.
-  static func upNext(_ episodes: [MediaItem]) -> MediaItem? {
-    episodes.first { $0.progress > 0 } ?? episodes.first(where: \.unplayed) ?? episodes.first
+    chosen = same ?? DetailFacts.upNext(children.items)
   }
 }
 

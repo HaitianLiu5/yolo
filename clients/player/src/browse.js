@@ -15,6 +15,7 @@ import { trackScrollEdges } from "./scroll-edges.js";
 import { endLaunch } from "./launch.js";
 import { createWelcomeWait, WAIT_TIMED_OUT, waitTimedOut } from "./welcome-wait.js";
 import { checkHomeSetup } from "./home-setup.js";
+import { siteName } from "./site-name.js";
 import { feedHasRows, initFeedRows, refreshFeedRows, showCachedFeed } from "./feed-rows.js";
 
 // The home screen (queue, continue watching, playlists, libraries, search)
@@ -26,7 +27,7 @@ import { feedHasRows, initFeedRows, refreshFeedRows, showCachedFeed } from "./fe
 // once Yolo's Hub has welcomed this page: until then, rows shown from that
 // cache are for looking only, and a tap waits for it.
 const context = {
-  mode: null, remote: null, notify: (text) => showStatus(text), remember: () => {}, welcomed: () => Promise.resolve(),
+  mode: null, remote: null, notify: (text) => showStatus(text), remember: () => {}, welcomed: () => Promise.resolve(), details: () => {},
 };
 export function setBrowseContext(next) {
   Object.assign(context, next);
@@ -49,6 +50,7 @@ const showsList = document.getElementById("shows-list");
 const episodesSection = document.getElementById("episodes-section");
 const episodesList = document.getElementById("episodes-list");
 const epsShowTitle = document.getElementById("eps-show-title");
+const epsDetails = document.getElementById("eps-details");
 const homeAlert = document.getElementById("home-alert");
 const homeAlertText = document.getElementById("home-alert-text");
 const homeEmpty = document.getElementById("home-empty");
@@ -63,6 +65,7 @@ const searchClear = document.getElementById("search-clear");
 const QUEUE_ICON = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13 5h-2v6H5v2h6v6h2v-6h6v-2h-6V5z"/></svg>';
 const CLOSE_ICON = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>';
 const VERSIONS_ICON = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4 14h4v-4H4v4zm0 5h4v-4H4v4zM4 9h4V5H4v4zm5 5h12v-4H9v4zm0 5h12v-4H9v4zM9 5v4h12V5H9z"/></svg>';
+const INFO_ICON = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M11 7h2v2h-2V7zm0 4h2v6h-2v-6zm1-9C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8z"/></svg>';
 const UNDO_ICON = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12.5 8c-2.65 0-5.05.99-6.9 2.6L2 7v9h9l-3.62-3.62c1.39-1.16 3.16-1.88 5.12-1.88 3.54 0 6.55 2.31 7.6 5.5l2.37-.78C21.08 11.03 17.15 8 12.5 8z"/></svg>';
 const PLAYLIST_ICON = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4 6h14v2H4V6zm0 5h14v2H4v-2zm0 5h10v2H4v-2zm16-7v10l-7-5 7-5z"/></svg>';
 
@@ -72,6 +75,7 @@ initFeedRows({
   notify: (text) => context.notify(text),
   primaryAction: addPrimaryCardAction,
   cardAction: addCardAction,
+  detailsAction: (card, { source, ...action }) => addDetailsAction(card, { itemId: detailsRef(source), ...action }),
   icons: { close: CLOSE_ICON, queue: QUEUE_ICON },
   addToQueue,
   remember: (feed) => context.remember({ rows: { feed } }),
@@ -499,6 +503,22 @@ function addCardAction(element, { kind, label, icon, onActivate }) {
   return button;
 }
 
+// How Yolo is asked for the details of a source: a web video by its link,
+// as the Apple apps ask, since its key alone names nothing once it stopped.
+const detailsRef = (source) => source.url ?? sourceKeyOf(source);
+
+// What it is, without playing it: the details sheet (details.js), which plays
+// it as the card would. `itemId` is an item id or a source key. A mouse over
+// the card shows this action too.
+function addDetailsAction(element, { itemId, title, play }) {
+  return addCardAction(element, {
+    kind: "details",
+    label: t("About {show}", { show: title }),
+    icon: INFO_ICON,
+    onActivate: (event) => context.details(itemId, { instant: event.detail === 0, play }),
+  });
+}
+
 // --- Edit mode ---------------------------------------------------------
 
 const LONG_PRESS_MS = 600;
@@ -621,7 +641,9 @@ function drawQueue({ remember = true } = {}) {
       meta: runtime(item.duration),
     });
     addCardAction(el, { kind: "remove", label: t("Remove {title} from queue", { title: item.title }), icon: CLOSE_ICON, onActivate: () => removeQueueItem(item.id) });
-    addPrimaryCardAction(el, { label: t("Play {title}", { title: item.title }), section: queueSection, onActivate: () => startPlayback({ queueItemId: item.id }, { artwork: item.thumbnail }) });
+    const play = () => startPlayback({ queueItemId: item.id }, { artwork: item.thumbnail });
+    if (sourceKeyOf(item.source)) addDetailsAction(el, { itemId: detailsRef(item.source), title: item.title, play });
+    addPrimaryCardAction(el, { label: t("Play {title}", { title: item.title }), section: queueSection, onActivate: play });
     queueList.appendChild(el);
   }
   hydrateArtwork(queueList);
@@ -669,6 +691,9 @@ function renderCardRow(container, items, { type }) {
   return true;
 }
 
+// How much of a show was watched, 0 to 1, as the Apple apps' cards draw it.
+const showProgress = ({ episodes = 0, watchedEpisodes = 0 }) => (watchedEpisodes > 0 && watchedEpisodes < episodes ? watchedEpisodes / episodes : 0);
+
 // Cards for `items` at a row's end: the row's items, or a library's next page.
 function appendCards(container, items, { type }) {
   const section = container.closest(".browse-section");
@@ -683,6 +708,7 @@ function appendCards(container, items, { type }) {
     } else if (type === "show") {
       meta = item.episodes ? episodeCount(item.episodes) : "";
       watched = item.episodes > 0 && item.watchedEpisodes >= item.episodes;
+      progress = showProgress(item);
     } else if (type === "event") {
       meta = eventLine(item.event);
       watched = Boolean(item.watched);
@@ -701,6 +727,9 @@ function appendCards(container, items, { type }) {
     const queueRef = type === "movie" || type === "event" ? { itemId: item.id } : null;
     if (queueRef) {
       addCardAction(el, { kind: "queue", label: t("Add {title} to queue", { title: item.title }), icon: QUEUE_ICON, onActivate: () => addToQueue(queueRef) });
+    }
+    if (type !== "event") {
+      addDetailsAction(el, { itemId: item.id, title: item.title, play: type === "movie" ? () => startPlayback({ itemId: item.id }, { artwork: item.thumbnail }) : null });
     }
     if (type === "event") {
       addCardAction(el, { kind: "versions", label: t("All versions of {title}", { title: item.title }), icon: VERSIONS_ICON, onActivate: () => openEpisodes(item) });
@@ -1051,10 +1080,12 @@ function continueCard({ entry, session }) {
     });
     el.querySelector(".browse-card-thumb").appendChild(undoBtn);
   }
+  const play = () => (session ? continueOnThisScreen(session) : startPlayback({ source }, { artwork: thumbnail }));
+  if (sourceKeyOf(source)) addDetailsAction(el, { itemId: detailsRef(source), title, play });
   addPrimaryCardAction(el, {
     label: session ? t("Continue {title} here", { title }) : t("Resume {title}", { title }),
     section: historySection,
-    onActivate: () => (session ? continueOnThisScreen(session) : startPlayback({ source }, { artwork: thumbnail })),
+    onActivate: play,
   });
   return el;
 }
@@ -1069,7 +1100,7 @@ function updateContinueCard(el, { entry, session }) {
   const profile = session?.profile && session.profile.id !== "owner" ? session.profile.name : null;
   const at = session && (!entry || (active && session.status !== "paused")) ? session.updatedAt : entry.updatedAt;
   el.querySelector(".browse-card-meta").textContent = metaLine(
-    session ? screenName(session.deviceId) : null,
+    session ? screenName(session.deviceId) : siteName(item.source),
     profile,
     // A live stream left a while ago may have ended since.
     live ? (active ? t("Live") : null) : runtime(duration),
@@ -1166,15 +1197,17 @@ function searchCard(item) {
     shape: still ? "still" : "poster",
     artwork: artworkImage(still ? landscapeArtwork(item.thumbnail) : item.thumbnail),
     watched: Boolean(item.watched),
-    progress: item.resumeAt && item.duration ? item.resumeAt / item.duration : 0,
+    progress: opens ? showProgress(item) : item.resumeAt && item.duration ? item.resumeAt / item.duration : 0,
     title: item.episodeTitle || item.title,
     meta,
   });
   if (!opens) addCardAction(el, { kind: "queue", label: t("Add {title} to queue", { title: item.title }), icon: QUEUE_ICON, onActivate: () => addToQueue({ itemId: item.id }) });
+  const press = () => (opens ? openEpisodes(item) : startPlayback({ itemId: item.id }, { artwork: item.thumbnail }));
+  if (kind !== "event") addDetailsAction(el, { itemId: item.id, title: item.title, play: opens ? null : press });
   addPrimaryCardAction(el, {
     label: opens ? t("Open {title}", { title: item.title }) : t("Play {title}", { title: item.title }),
     section: opens ? null : searchSection,
-    onActivate: () => (opens ? openEpisodes(item) : startPlayback({ itemId: item.id }, { artwork: item.thumbnail })),
+    onActivate: press,
   });
   return el;
 }
@@ -1289,6 +1322,9 @@ searchClear?.addEventListener("click", () => {
 // The show whose episodes show or are on their way: a start on /show/<id>
 // opens it before its welcome, and the welcome's route then keeps it.
 let openShow = null;
+epsDetails.addEventListener("click", (event) => {
+  if (openShow) context.details(openShow.id, { instant: event.detail === 0 });
+});
 
 /**
  * `again: false` keeps the show's episodes when they are on screen or on
@@ -1375,10 +1411,12 @@ export async function openEpisodes(show, { updateRoute = true, isCurrent = () =>
             : metaLine(t("E{episode}", { episode: number }), runtime(episode.duration)),
         });
         addCardAction(el, { kind: "queue", label: t("Add {title} to queue", { title }), icon: QUEUE_ICON, onActivate: () => addToQueue({ itemId: episode.id }) });
+        const play = () => startPlayback({ itemId: episode.id }, { artwork: episode.thumbnail });
+        if (!versions) addDetailsAction(el, { itemId: episode.id, title, play });
         addPrimaryCardAction(el, {
           label: versions ? t("Play {title}", { title }) : t("Play {show}, episode {number}, {title}", { show: showTitle, number, title }),
           section: episodesSection,
-          onActivate: () => startPlayback({ itemId: episode.id }, { artwork: episode.thumbnail }),
+          onActivate: play,
         });
         grid.appendChild(el);
       }

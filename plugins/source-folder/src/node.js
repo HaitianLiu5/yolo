@@ -253,6 +253,9 @@ export function createFolderSource({ roots, media, log = null }) {
     },
 
     async details(item) {
+      await ready();
+      const show = library.shows.get(String(item.id));
+      if (show) return { title: show.title, kind: "show", ...(show.year ? { year: show.year } : {}) };
       const file = await fileOf(item);
       const probed = await media.probe(file).catch(() => null);
       return {
