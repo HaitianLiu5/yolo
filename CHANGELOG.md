@@ -2,6 +2,28 @@
 
 Each release of Yolo has one section here, newest first. The prose says what changed for an owner; the `yolo-upgrade` block is what `npm run yolo -- upgrade` reads before it asks the owner for approval: the internal protocol, the D1 migrations the release adds, new Worker secrets and node settings, new Cloudflare resources, whether the node restarts, whether a rollback needs the database restored, and the actions only a person can take. The format and the release procedure are in [versions and releases](.agents/notes/implemented/process/2026-10-13-versions-and-releases.md).
 
+## v0.20.0 (2026-12-26)
+
+Titles follow the language each screen shows, everywhere it shows them.
+
+- **Home, Continue Watching, search, episodes, the queue, and the player** show a film's or an episode's title in the screen's language, and the library's own where there is none. Yolo still keeps the library's title, so two screens can read the same item in two languages, and agents read it as before.
+- **A title that has not been looked up yet** shows as the library has it, and in the screen's language the next time the list opens.
+- **An upgrade asks doctor again before it fails.** A new Worker can take some seconds to reach every Cloudflare location, which rolled back the first upgrade to v0.18.5.
+- **Upgrade order** is the usual one. There is no migration, and the protocols are unchanged. **Rollback** is the code alone.
+
+```yolo-upgrade
+{
+  "protocol": 1,
+  "migrations": [],
+  "secrets": [],
+  "settings": [],
+  "resources": [],
+  "node": "restart",
+  "rollback": "code",
+  "human": []
+}
+```
+
 ## v0.19.0 (2026-12-26)
 
 Films start at the best picture the screen can show, where the connection carries it.
