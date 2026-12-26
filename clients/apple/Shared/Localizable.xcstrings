@@ -103,16 +103,6 @@
         }
       }
     },
-    "%lld percent" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "百分之 %lld"
-          }
-        }
-      }
-    },
     "%lld seconds" : {
       "localizations" : {
         "zh-Hans" : {
@@ -1921,16 +1911,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "版本"
-          }
-        }
-      }
-    },
-    "Volume" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "音量"
           }
         }
       }

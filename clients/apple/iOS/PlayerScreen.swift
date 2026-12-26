@@ -4,8 +4,8 @@ import SwiftUI
 import YoloKit
 
 /// The player, full screen in landscape, with the app's own controls over
-/// the picture: close, the picture's size, picture in picture, and the volume along
-/// the top; back and forward ten seconds and play or pause in the middle;
+/// the picture: close, the picture's size, and picture in picture along the
+/// top; back and forward ten seconds and play or pause in the middle;
 /// the title, the timeline (played, buffered, the rest), subtitles, what plays
 /// next, settings, and AirPlay along the bottom. A tap shows or hides them, and they hide
 /// themselves while it plays; a double tap on the left or right third skips
@@ -29,12 +29,13 @@ struct PlayerScreen: View {
   /// What double-tapping a side of the picture skipped, shown on that side
   /// for a moment; taps in a row add up.
   @State private var skipped: (seconds: Int, at: Date)?
-  /// The hidden system volume slider the volume control and swipes set.
+  /// The hidden system volume slider swipes set.
   @State private var volume = SystemVolume()
   /// A vertical swipe in progress: brightness on the left half, volume on
   /// the right, with the level it started from.
   @State private var swipe: (kind: SwipeLevel, from: Double)?
-  /// What a swipe set, shown at the top while it moves and a moment after.
+  /// What a swipe or the volume buttons set, shown at the top while it moves
+  /// and a moment after.
   @State private var level: (kind: SwipeLevel, value: Double, at: Date)?
   /// A press and hold on the picture is on: at 2× (`player.speedHeld`), or
   /// at 2× or faster already, where it changes nothing.
@@ -133,7 +134,19 @@ struct PlayerScreen: View {
     .onChange(of: player.status) { _, status in if status == .playing { touched += 1 } }
     // Back in the app, the picture leaves its window for the player again.
     .onChange(of: scenePhase) { _, phase in if phase == .active { surface.stopPictureInPicture() } }
-    .onDisappear { holdEnded(lifted: false) }
+    .onDisappear {
+      holdEnded(lifted: false)
+      volume.follow(nil)
+    }
+    .onAppear {
+      // The hidden slider keeps the system's own volume bezel away, so the
+      // player shows what the buttons set.
+      volume.follow { value in
+        guard swipe == nil else { return }
+        show(.volume, Double(value))
+        fadeLevel()
+      }
+    }
   }
 
   private var controls: some View {
@@ -156,8 +169,6 @@ struct PlayerScreen: View {
           }
           .glassCapsule()
           Spacer()
-          VolumeControl(system: volume)
-            .glassCapsule()
         }
         Spacer()
         // The moment's picture takes this room while the owner scrubs.
@@ -323,12 +334,20 @@ struct PlayerScreen: View {
     case .brightness: UIScreen.main.brightness = CGFloat(value)
     case .volume: volume.set(Float(value))
     }
-    withAnimation(.easeOut(duration: 0.15)) { level = (swipe.kind, value, Date()) }
+    show(swipe.kind, value)
+  }
+
+  private func show(_ kind: SwipeLevel, _ value: Double) {
+    withAnimation(.easeOut(duration: 0.15)) { level = (kind, value, Date()) }
   }
 
   private func swipeEnded() {
     guard swipe != nil else { return }
     swipe = nil
+    fadeLevel()
+  }
+
+  private func fadeLevel() {
     let at = level?.at
     Task {
       try? await Task.sleep(for: .seconds(0.8))
@@ -767,10 +786,10 @@ private struct AirPlayButton: UIViewRepresentable {
   func updateUIView(_ view: AVRoutePickerView, context: Context) {}
 }
 
-/// The system's volume slider, which follows the hardware buttons.
+/// What a vertical swipe sets.
 enum SwipeLevel { case brightness, volume }
 
-/// What a swipe sets, in a capsule at the top as Infuse shows it.
+/// What a swipe or the volume buttons set, in a capsule at the top as Infuse shows it.
 private struct LevelBadge: View {
   let kind: SwipeLevel
   let value: Double
@@ -940,69 +959,22 @@ private struct SkipOverlay: View {
   }
 }
 
-/// The volume as Infuse draws it: the level in percent, a thin line to drag,
-/// and the speaker. iOS lets an app set the system volume only through
-/// MPVolumeView's slider, so the player keeps a nearly invisible one that
-/// takes the value; while it is on screen the system's own volume bezel
-/// stays away. The level follows the hardware buttons through the audio
-/// session's output volume.
-private struct VolumeControl: View {
-  let system: SystemVolume
-  @State private var level = Double(AVAudioSession.sharedInstance().outputVolume)
-  @State private var observation: NSKeyValueObservation?
-
-  var body: some View {
-    HStack(spacing: 10) {
-      Text(verbatim: "\(Int((level * 100).rounded()))%")
-        .font(.system(size: 15, weight: .medium).monospacedDigit())
-        .frame(width: 40, alignment: .leading)
-      GeometryReader { proxy in
-        let width = proxy.size.width
-        ZStack(alignment: .leading) {
-          Capsule().fill(.white.opacity(0.25)).frame(height: 4)
-          Capsule().fill(.white).frame(width: width * level, height: 4)
-          Circle().fill(.white).frame(width: 12, height: 12)
-            .offset(x: max(0, min(width - 12, width * level - 6)))
-        }
-        .frame(maxHeight: .infinity)
-        .contentShape(Rectangle())
-        .gesture(
-          DragGesture(minimumDistance: 0).onChanged { value in
-            level = min(1, max(0, value.location.x / width))
-            system.set(Float(level))
-          }
-        )
-      }
-      .frame(width: 100)
-      Image(systemName: level == 0 ? "speaker.slash.fill" : "speaker.wave.3.fill", variableValue: level)
-        .font(.system(size: 14))
-        .frame(width: 24)
-    }
-    .foregroundStyle(.white)
-    .frame(height: PlayerScreen.control)
-    .padding(.horizontal, 14)
-    .accessibilityElement()
-    .accessibilityLabel("Volume")
-    .accessibilityValue("\(Int((level * 100).rounded())) percent")
-    .accessibilityAdjustableAction { direction in
-      level = min(1, max(0, level + (direction == .increment ? 0.0625 : -0.0625)))
-      system.set(Float(level))
-    }
-    .onAppear {
-      observation = AVAudioSession.sharedInstance().observe(\.outputVolume) { session, _ in
-        let volume = Double(session.outputVolume)
-        Task { @MainActor in level = volume }
-      }
-    }
-    .onDisappear { observation = nil }
-  }
-}
-
 /// The hidden MPVolumeView's slider, the one way to set the system volume;
 /// the view adds it only once laid out, so it is found when first needed.
+/// The audio session says what the hardware buttons set.
 @MainActor
 private final class SystemVolume {
   fileprivate weak var view: MPVolumeView?
+  private var observation: NSKeyValueObservation?
+
+  func follow(_ changed: (@MainActor (Float) -> Void)?) {
+    observation = changed.map { changed in
+      AVAudioSession.sharedInstance().observe(\.outputVolume) { session, _ in
+        let value = session.outputVolume
+        Task { @MainActor in changed(value) }
+      }
+    }
+  }
 
   func set(_ value: Float) {
     guard let slider = view?.subviews.compactMap({ $0 as? UISlider }).first else { return }
