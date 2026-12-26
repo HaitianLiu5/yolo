@@ -21,10 +21,15 @@ import { acmeDirectory, backOff, issueIfDue, nameInZone, renewAt } from "./names
 //    the name, or two thirds of its lifetime have passed; the chain goes to
 //    the node. Failures back off up to a day.
 //
-// Everything lives in one KV value, LAN_STATE_KEY, including the ACME
+// maintainTailnet() does the same for the node's listener on its Tailscale
+// address (Agent Note 2026-12-26-tailnet-direct-play), under a name and a
+// certificate of its own, and only while the node says it has one.
+//
+// Everything of a path lives in one KV value (LAN_STATE_KEY, TAILNET_STATE_KEY), including the ACME
 // account key. Nothing is written when nothing changed, except once an hour.
 
 export const LAN_STATE_KEY = "yolo:lan";
+export const TAILNET_STATE_KEY = "yolo:tailnet";
 const QUIET_WRITE_MS = 60 * 60_000;
 
 const consoleLog = (record) => console.log(record);
@@ -40,6 +45,15 @@ export async function readState(kv, key) {
 }
 
 export const readLanState = (kv) => readState(kv, LAN_STATE_KEY);
+export const readTailnetState = (kv) => readState(kv, TAILNET_STATE_KEY);
+
+// What tells the two paths apart.
+const LAN = Object.freeze({
+  kind: "lan", key: LAN_STATE_KEY, prefix: "yolo-lan-", endpoint: "/internal/v1/lan", comment: "Yolo LAN direct play (managed by Yolo)",
+});
+const TAILNET = Object.freeze({
+  kind: "tailnet", key: TAILNET_STATE_KEY, prefix: "yolo-tail-", endpoint: "/internal/v1/tailnet", comment: "Yolo tailnet direct play (managed by Yolo)",
+});
 
 // Writes `state` when something worth keeping changed, or once an hour, so
 // a 5-minute cron stays far inside Workers Free's 1,000 KV writes a day. The
@@ -63,7 +77,7 @@ export async function saveBeforeOrder(kv, key, state, previous) {
   if (essence(rest) !== essence(previous)) await kv.put(key, JSON.stringify(rest));
 }
 
-/** What a device's welcome says about the LAN origin, or null. */
+/** What a device's welcome says about the LAN origin, or the tailnet's, or null. */
 export function lanWelcome(state, now = Date.now()) {
   if (!state?.ready || !state.origin || !(state.notAfter > now)) return null;
   return { origin: state.origin, notAfter: state.notAfter };
@@ -97,7 +111,12 @@ export function presentLan(state, env, now = Date.now()) {
  *   it (the owner's check), which leaves a slow provider's naming and order to the cron run; the
  *   rest are test seams
  */
-export async function maintainLan(env, {
+export const maintainLan = (env, options) => maintainPath(LAN, env, options);
+
+/** maintainLan() for the tailnet listener. A node without Tailscale, or from before it, gets no name. */
+export const maintainTailnet = (env, options) => maintainPath(TAILNET, env, options);
+
+async function maintainPath(path, env, {
   providers = [],
   run = null,
   interactive = false,
@@ -113,42 +132,69 @@ export async function maintainLan(env, {
   // Alone, as the owner's check, this is a run of its own (lease.js).
   const own = run ? null : createEdgeRun(kv, { now, interactive });
   try {
-    return await maintainLanRun(env, { providers, run: run ?? own, node, fetchImpl, sleep, waitForTxt, now, log });
+    return await maintainPathRun(path, env, { providers, run: run ?? own, node, fetchImpl, sleep, waitForTxt, now, log });
   } finally {
     await own?.done();
   }
 }
 
-async function maintainLanRun(env, { providers, run, node, fetchImpl, sleep, waitForTxt, now, log }) {
+// The node's tailnet listener as it is, or null where there is nothing to
+// name: no Tailscale, or a node from before the path.
+async function tailnetOf(node) {
+  try {
+    const status = await node.get(TAILNET.endpoint, undefined, { timeoutMs: 10_000 });
+    return status?.address ? status : null;
+  } catch (error) {
+    if (toYoloError(error).code === "not_found") return null;
+    throw error;
+  }
+}
+
+async function maintainPathRun(path, env, { providers, run, node, fetchImpl, sleep, waitForTxt, now, log }) {
   const kv = env.OAUTH_KV;
-  const previous = (await readLanState(kv)) ?? {};
+  const previous = (await readState(kv, path.key)) ?? {};
   const state = { ...previous };
   const directory = acmeDirectory(env);
   const pageOrigin = new URL(env.PUBLIC_ORIGIN).origin;
   let issued = false;
   try {
+    if (path === TAILNET) {
+      state.step = "node";
+      const listener = await tailnetOf(node).catch((error) => {
+        // An offline node says nothing about a tailnet nobody named yet.
+        if (previous.name) throw error;
+        return null;
+      });
+      if (!listener) {
+        // Tailscale stopped: the name and certificate stay for its return.
+        if (!previous.name) return presentLan(null, env, now());
+        Object.assign(state, { ready: false, error: null });
+        await saveState(kv, path.key, state, previous, now());
+        return presentLan(state, env, now());
+      }
+    }
     state.step = "zone";
     const dns = await openMediaDns(env, { providers, fetchImpl, sleep });
     // No name yet, and this run may not choose one: it changes and saves nothing.
-    if (!(await nameInZone(state, { dns, pageHost: new URL(pageOrigin).hostname, prefix: "yolo-lan-", run }))) return presentLan(previous, env, now());
+    if (!(await nameInZone(state, { dns, pageHost: new URL(pageOrigin).hostname, prefix: path.prefix, run }))) return presentLan(previous, env, now());
 
     state.step = "node";
-    let lan = await node.request("/internal/v1/lan", { method: "PUT", body: { name: state.name, allowOrigin: pageOrigin }, timeoutMs: 10_000 });
-    if (!lan.address) throw new YoloError("resolve_failed", "The node has no private IPv4 address on the home network");
+    let lan = await node.request(path.endpoint, { method: "PUT", body: { name: state.name, allowOrigin: pageOrigin }, timeoutMs: 10_000 });
+    if (!lan.address) throw new YoloError("resolve_failed", path === LAN ? "The node has no private IPv4 address on the home network" : "The node has no Tailscale address");
 
     state.step = "dns";
     if (state.record?.name !== state.name || state.record?.address !== lan.address) {
-      const record = await dns.setAddress(state.zone, state.name, "A", lan.address, { comment: "Yolo LAN direct play (managed by Yolo)" });
+      const record = await dns.setAddress(state.zone, state.name, "A", lan.address, { comment: path.comment });
       if (state.record?.address && state.record.address !== lan.address) {
-        log({ kind: "lan", event: "address_changed", name: state.name, from: state.record.address, to: lan.address });
+        log({ kind: path.kind, event: "address_changed", name: state.name, from: state.record.address, to: lan.address });
       }
       state.record = { id: record?.id ?? null, name: state.name, address: lan.address };
     }
 
     const installed = await issueIfDue(state, {
       listener: lan, dns, directory, fetchImpl, sleep, waitForTxt, now, run,
-      persist: () => saveBeforeOrder(kv, LAN_STATE_KEY, state, previous),
-      install: (chain) => node.request("/internal/v1/lan/certificate", { method: "PUT", body: { name: state.name, chain }, timeoutMs: 10_000 }),
+      persist: () => saveBeforeOrder(kv, path.key, state, previous),
+      install: (chain) => node.request(`${path.endpoint}/certificate`, { method: "PUT", body: { name: state.name, chain }, timeoutMs: 10_000 }),
     });
     if (installed) {
       lan = installed;
@@ -170,9 +216,9 @@ async function maintainLanRun(env, { providers, run, node, fetchImpl, sleep, wai
     // A failed step keeps what the node last said: its certificate serves
     // until it expires.
     state.ready = Boolean(state.ready && state.notAfter > now());
-    log({ kind: "lan", event: "error", provider: mediaDnsProvider(env), step: state.error.step, message: state.error.message, failures: state.failures ?? 0, retryAt: state.retryAt ?? null });
+    log({ kind: path.kind, event: "error", provider: mediaDnsProvider(env), step: state.error.step, message: state.error.message, failures: state.failures ?? 0, retryAt: state.retryAt ?? null });
   }
-  if (issued) log({ kind: "lan", event: "certificate", provider: mediaDnsProvider(env), name: state.name, notAfter: state.notAfter, directory });
-  await saveState(kv, LAN_STATE_KEY, state, previous, now());
+  if (issued) log({ kind: path.kind, event: "certificate", provider: mediaDnsProvider(env), name: state.name, notAfter: state.notAfter, directory });
+  await saveState(kv, path.key, state, previous, now());
   return presentLan(state, env, now());
 }

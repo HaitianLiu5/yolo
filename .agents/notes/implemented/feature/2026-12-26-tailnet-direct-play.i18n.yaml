@@ -1,0 +1,19 @@
+# Bilingual-pair consistency record for 2026-12-26-tailnet-direct-play.md (.agents/notes/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   npm run verify-translation-pairing -- --write .agents/notes/implemented/feature/2026-12-26-tailnet-direct-play.md
+/agent-note-play-directly-over-the-owner-s-tailscale-network:
+  en: 655058c68be8935b
+  zh: 01b48ee167ff6ebe
+/agent-note-play-directly-over-the-owner-s-tailscale-network/problem:
+  en: 4b7fb7b209c27812
+  zh: 86940b60d0c68ee5
+/agent-note-play-directly-over-the-owner-s-tailscale-network/decision:
+  en: 6876dfebf827738e
+  zh: e5c35282db66425b
+/agent-note-play-directly-over-the-owner-s-tailscale-network/alternatives-considered:
+  en: 799b4396ae940636
+  zh: 7ee5b30302cfae25
+/agent-note-play-directly-over-the-owner-s-tailscale-network/consequences:
+  en: 2201582b1d017605
+  zh: c44357155ce21a60

@@ -1,4 +1,5 @@
 import { firstVariantUri } from "./engine/native-video-player.js";
+import { DIRECT_PATHS } from "./media-paths.js";
 
 // The player kept behind the home screen after Back
 // (Agent Note 2026-10-11-yolo-owns-progress-and-resume), as YouTube keeps a
@@ -78,11 +79,11 @@ function keptReleaseReason(kept, event) {
 export function reopenPlan(kept, { now, path = null, checkAfterMs = KEPT_CHECK_AFTER_MS }) {
   const startTime = Number.isFinite(kept?.seekTo) ? kept.seekTo : Math.max(0, Number(kept?.position) || 0);
   if (kept?.failed) return { action: "rebuild", startTime, why: "failed" };
-  // The stream came from the node's LAN or remote listener, and the screen
+  // The stream came from the node's LAN, Tailscale, or remote listener, and the screen
   // no longer takes that path (it left home, the address changed): its URLs
   // would not answer. A relayed stream goes through the Worker from anywhere.
   const network = kept?.network ?? null;
-  if (path && (network === "lan" || network === "wan") && path !== network) return { action: "rebuild", startTime, why: "path" };
+  if (path && DIRECT_PATHS.includes(network) && path !== network) return { action: "rebuild", startTime, why: "path" };
   if (now - (Number(kept?.keptAt) || 0) < checkAfterMs) return { action: "resume", startTime };
   return { action: "check", startTime };
 }
