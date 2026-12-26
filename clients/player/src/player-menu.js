@@ -32,7 +32,7 @@ function showView(name, { focus = false } = {}) {
 // The sources choose the picture for a rate themselves, so the rate stands
 // beside it.
 const PICTURES = new Map([[700, "360p"], [1500, "480p"], [4000, "720p"], [9000, "1080p"]]);
-const rateText = (kbps) => (kbps >= 1000 ? `${kbps / 1000} Mbps` : `${kbps} kbps`);
+const rateText = (kbps) => (kbps >= 1000 ? `${Math.round(kbps / 100) / 10} Mbps` : `${Math.round(kbps)} kbps`);
 const STANDARD_HEIGHTS = [240, 360, 480, 720, 1080, 1440, 2160];
 
 const pictureLines = (width, height) => (width >= height ? Math.max(height, (width * 9) / 16) : width);
@@ -49,12 +49,13 @@ export function pictureName(width, height) {
  * @param {object} options
  * @param {object} options.quality  the page's controller (quality.js)
  * @param {(cap: number | null | undefined) => Promise<void>} options.chooseQuality  quality-monitor.js
+ * @param {() => object | null} options.networkSample  the last second's measurement (quality.js)
  * @param {object} options.danmakuSettings  danmaku-settings.js
  * @param {() => boolean} options.danmakuAvailable  whether the item has comments
  * @param {() => string | null} options.nextPath  the media path this screen's next stream takes
  * @param {() => boolean} options.homeNetworkHelps  whether Settings can look for a direct path
  */
-export function initPlayerMenu({ quality, chooseQuality, danmakuSettings, danmakuAvailable, nextPath, homeNetworkHelps }) {
+export function initPlayerMenu({ quality, chooseQuality, networkSample, danmakuSettings, danmakuAvailable, nextPath, homeNetworkHelps }) {
   const qualityList = document.getElementById("quality-list");
   const qualityNote = document.getElementById("quality-note");
   const danmakuOptions = document.getElementById("danmaku-options");
@@ -73,6 +74,15 @@ export function initPlayerMenu({ quality, chooseQuality, danmakuSettings, danmak
   function noteText() {
     const { chosen, stream } = quality;
     if (!stream) return "";
+    const { throughputKbps = 0, sampleCount = 0 } = networkSample() ?? {};
+    if (quality.heldBelow && !stream.original) {
+      return sampleCount >= 2 && throughputKbps > 0
+        ? t("The connection is too slow for this quality, at about {rate}.", { rate: rateText(throughputKbps) })
+        : t("The connection is too slow for this quality.");
+    }
+    if (chosen !== undefined && sampleCount >= 2 && throughputKbps > 0 && throughputKbps < stream.videoKbps) {
+      return t("This connection carries about {rate}, and this picture needs {need}.", { rate: rateText(throughputKbps), need: rateText(stream.videoKbps) });
+    }
     if (stream.original) return chosen === undefined ? "" : t("The source has nothing sharper.");
     const wanted = chosen > 0 ? Number.parseInt(PICTURES.get(chosen), 10) : 2160;
     const [width, height] = playingSize();

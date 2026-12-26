@@ -9,6 +9,7 @@ The quality you choose stays chosen, and Tailscale is used as soon as it answers
 - **A chosen quality is kept on each screen**, for every video, after a reload or a relaunch, on the web, in the car, and in the Apple apps. Choose it once more after this upgrade.
 - **The quality menu says what plays.** Auto and Highest show the picture's size, such as 720p or 4K, and when it is less than you asked for, a line says why.
 - **Away from home over Tailscale**, a browser no longer plays through the relay for up to a minute after you allow local network access. The path row in Settings needs no Check for it.
+- **On a connection too slow for the chosen quality**, a video plays at what the connection carries instead of stalling, returns toward your choice as it improves, and the menu says so.
 - **Far from home**, the connection is measured for longer, so Auto no longer starts at the lowest picture on a fast one.
 - **Upgrade order** is the usual one. There is no migration, and the protocols are unchanged. **Rollback** is the code alone.
 

@@ -415,6 +415,7 @@ final class AppModel {
     )
     let choices = Self.offered(quality.choices)
     if qualityChoices != choices { qualityChoices = choices }
+    lastSample = nil
     showPicture()
     player.start(load, url: url, base: base, server: paired.address)
     player.retitle()
@@ -575,6 +576,7 @@ final class AppModel {
   /// it comes; any other step up only becomes where the next stream starts
   /// (Agent Note 2026-10-11-adaptive-quality).
   private func sampled(_ sample: QualityController.Sample) {
+    lastSample = sample
     showPicture()
     switch quality.observe(sample, now: seconds) {
     case .change(let cap):
@@ -605,6 +607,7 @@ final class AppModel {
   private(set) var playingPicture: String?
   /// Why what plays is not the best there is, for the quality menu.
   private(set) var qualityNote: String?
+  @ObservationIgnored private var lastSample: QualityController.Sample?
 
   /// Reads the picture on screen, or until its first frame what its source
   /// said, as the web player's menu does (player-menu.js).
@@ -626,6 +629,15 @@ final class AppModel {
 
   private func noteText(lines: Int?, original: Bool) -> String? {
     guard let lines else { return nil }
+    // To a tenth of a Mbps, so the note does not change every second.
+    let carried = lastSample.flatMap { $0.sampleCount >= 2 && $0.throughputKbps > 0 ? Self.rate(max(100, Int($0.throughputKbps / 100) * 100)) : nil }
+    if quality.heldBelow, !original {
+      return carried.map { t("The connection is too slow for this quality, at about \($0).") } ?? t("The connection is too slow for this quality.")
+    }
+    if chosenQuality != nil, let carried, let sample = lastSample,
+       let need = player.current?.stream.profile?["videoKbps"]?.number, sample.throughputKbps < need {
+      return t("This connection carries about \(carried), and this picture needs \(Self.rate(Int(need))).")
+    }
     if original { return chosenQuality == nil ? nil : t("The source has nothing sharper.") }
     let wanted = (chosenQuality ?? nil).flatMap { Self.pictures[$0] }.flatMap { Int($0.dropLast()) } ?? 2160
     guard lines < wanted else { return nil }

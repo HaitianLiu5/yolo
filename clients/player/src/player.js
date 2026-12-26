@@ -886,6 +886,7 @@ export const danmaku = createDanmaku({
 const playerMenu = initPlayerMenu({
   quality,
   chooseQuality,
+  networkSample: lastQualitySample,
   danmakuSettings,
   danmakuAvailable: () => danmaku.available,
   nextPath: () => mediaPaths?.network() ?? null,

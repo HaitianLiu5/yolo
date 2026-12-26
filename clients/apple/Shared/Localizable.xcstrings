@@ -2678,6 +2678,36 @@
         }
       }
     },
+    "The connection is too slow for this quality, at about %@." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "当前网速约 %@，带不动所选画质，已自动降低。"
+          }
+        }
+      }
+    },
+    "The connection is too slow for this quality." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "当前网速带不动所选画质，已自动降低。"
+          }
+        }
+      }
+    },
+    "This connection carries about %@, and this picture needs %@." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "当前网速约 %1$@，这个画质需要 %2$@。"
+          }
+        }
+      }
+    },
     "This video came through the relay, which limits quality. Choose again to switch." : {
       "localizations" : {
         "zh-Hans" : {

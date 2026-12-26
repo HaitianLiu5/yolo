@@ -1060,14 +1060,18 @@ export class HubCore {
       if (keepRate && requester === device.id) await this.rememberRate(device.id, path, cap);
       return cap ? { maxVideoKbps: cap } : null;
     }
-    // The owner's own quality holds on every path, whoever asks for the stream.
-    const choice = await this.storage.get(`${CHOICE_KEY}${device.id}`);
-    if (choice) return choice.kbps ? { maxVideoKbps: choice.kbps } : null;
     const kept = ((await this.storage.get(`${RATES_KEY}${device.id}`)) ?? {})[path];
     const network = await this.storage.get(`${NETWORK_KEY}${device.id}`);
     const measured = path === "tailnet" && network?.path === path && network.kbps ? videoCap(Math.max(MEASURED_MIN_KBPS, network.kbps / MEASURED_HEADROOM)) : undefined;
     const outranked = kept && measured !== undefined && this.now() - (kept.at ?? 0) > RATE_OUTRANKS_MS;
-    const kbps = kept && !outranked ? kept.kbps : measured ?? pathStartKbps(device, path);
+    // The owner's own quality is what every stream asks for, whoever starts
+    // it, but not more than the path carried lately: that would only stall.
+    const choice = await this.storage.get(`${CHOICE_KEY}${device.id}`);
+    const lately = kept && kept.at > (choice?.at ?? 0) && this.now() - kept.at < RATE_OUTRANKS_MS;
+    const carried = lately ? kept.kbps : measured;
+    const kbps = choice ? Math.min(choice.kbps ?? Infinity, carried ?? Infinity)
+      : kept && !outranked ? kept.kbps : measured ?? pathStartKbps(device, path);
+    if (kbps === Infinity) return null;
     return kbps ? { maxVideoKbps: kbps } : null;
   }
 
@@ -1594,8 +1598,10 @@ export class HubCore {
         const hairpin = message.hairpin === "ok" || message.hairpin === "failed" ? message.hairpin : null;
         // The owner's quality on this screen; an older client says none.
         const cap = message.quality === "highest" ? null : videoCap(message.quality);
-        if (message.quality === "highest" || cap) await this.storage.put(`${CHOICE_KEY}${deviceId}`, { kbps: cap });
-        else if (message.quality === "auto") await this.storage.delete(`${CHOICE_KEY}${deviceId}`);
+        if (message.quality === "highest" || cap) {
+          const before = await this.storage.get(`${CHOICE_KEY}${deviceId}`);
+          if (!before || before.kbps !== cap) await this.storage.put(`${CHOICE_KEY}${deviceId}`, { kbps: cap, at: this.now() });
+        } else if (message.quality === "auto") await this.storage.delete(`${CHOICE_KEY}${deviceId}`);
         // What the screen measured the tailnet to carry, now or before.
         const saved = await this.storage.get(`${NETWORK_KEY}${deviceId}`);
         const kbps = path !== "tailnet" ? null : Number(message.kbps) > 0 ? Math.floor(Number(message.kbps)) : saved?.kbps ?? null;

@@ -160,8 +160,9 @@ export function createQualityController({ now = () => Date.now(), policy = QUALI
   // The cap is a step's, down or eagerly up, that has not worked yet: this
   // item plays at it, and Yolo keeps it only when it has (`next`).
   let trial = false;
-  // The owner's own cap, which nothing here moves until they go back to Auto:
-  // undefined for Auto, null for the most the path carries, or kbps.
+  // The owner's own cap: undefined for Auto, null for the most the path
+  // carries, or kbps. Streams ask for it, and nothing goes above it; on a
+  // connection that cannot carry it the steps below it still apply.
   let chosen = kept;
   let steadySince = 0;
   let observedAt = 0;
@@ -189,6 +190,8 @@ export function createQualityController({ now = () => Date.now(), policy = QUALI
   // The rate the next stream of this item on this path asks for: a kept
   // rate, else the cap this one plays with.
   const startCap = () => (next ? next.maxVideoKbps : cap);
+  // The connection holds this item under the owner's own cap.
+  const heldBelow = () => chosen !== undefined && known && cap != null && (chosen === null || cap < chosen);
 
   function note(decision) {
     history.push({ ...decision, at: now() });
@@ -224,7 +227,8 @@ export function createQualityController({ now = () => Date.now(), policy = QUALI
   // ceiling: no device cap at all.
   function stepsAbove(from) {
     const top = positive(ceilingKbps);
-    const rungs = ladder.filter((rung) => rung > from && (!top || rung < top)).map((rung) => ({ maxVideoKbps: rung, kbps: rung }));
+    const rungs = ladder.filter((rung) => rung > from && (!top || rung < top) && !(chosen > 0 && rung > chosen)).map((rung) => ({ maxVideoKbps: rung, kbps: rung }));
+    if (chosen > 0 && !(top && chosen >= top)) return rungs;
     return [...rungs, { maxVideoKbps: null, kbps: top || Math.max(from * 1.5, ladder.at(-1)) }];
   }
 
@@ -247,9 +251,9 @@ export function createQualityController({ now = () => Date.now(), policy = QUALI
      * @param {string | null} [requestPath] the path the request names
      */
     requestCap(requestPath = undefined) {
-      if (chosen !== undefined) return chosen;
-      if (!known) return undefined;
-      if (requestPath !== undefined && path && requestPath !== path) return undefined;
+      const moved = requestPath !== undefined && path && requestPath !== path;
+      if (chosen !== undefined && (moved || !heldBelow())) return chosen;
+      if (!known || moved) return undefined;
       return startCap();
     },
 
@@ -263,9 +267,14 @@ export function createQualityController({ now = () => Date.now(), policy = QUALI
       return ladder.filter((rung) => !positive(ceilingKbps) || rung < ceilingKbps || rung === chosen);
     },
 
-    /** The playing stream, as its source describes it: { original, width, height }, or null. */
+    /** Whether the connection holds this item under the owner's quality. */
+    get heldBelow() {
+      return heldBelow();
+    },
+
+    /** The playing stream, as its source describes it: { original, width, height, videoKbps }, or null. */
     get stream() {
-      return stream && { original: stream.original, width: stream.width, height: stream.height };
+      return stream && { original: stream.original, width: stream.width, height: stream.height, videoKbps: stream.videoKbps };
     },
 
     /**
@@ -386,7 +395,6 @@ export function createQualityController({ now = () => Date.now(), policy = QUALI
       throughputKbps = 0, sampleCount = 0, bufferedAheadSeconds = 0, buffering = false, adaptive = false,
       sampleAgeMs = null, downloading = null, remainingSeconds = null, restBuffered = false, playbackRate = 1, stallsOnly = false, eager = false,
     } = {}) {
-      if (chosen !== undefined) return null;
       const t = now();
       if (buffering) bufferingSince ||= t;
       else bufferingSince = 0;
