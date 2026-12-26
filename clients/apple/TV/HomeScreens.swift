@@ -54,22 +54,16 @@ struct HomeScreen: View {
             if let error = browser.error {
               Text(error).foregroundStyle(.secondary)
             }
-            if !model.continueCandidates.isEmpty {
-              SessionShelf(note: model.continueNote, sessions: model.continueCandidates)
-            }
             // What is on now comes before what was playing, as on the
             // player's home (Agent Note 2026-11-04-living-home-and-media-pool).
             FeedShelf(title: Text("Live now"), items: browser.feed.row("live"))
-            let history = model.notOffered(browser.history)
+            // On whatever screen it was (Agent Note 2026-10-31-screen-sessions).
             if browser.pending.contains(.history) {
               SkeletonShelf(landscape: true)
             }
-            if !history.isEmpty {
-              Shelf(title: Text("Continue Watching"), items: history, landscape: true)
-            }
-            let videos = model.notOffered(browser.videos)
-            if !videos.isEmpty {
-              Shelf(title: Text("Videos"), items: videos, landscape: true)
+            let watching = model.continueWatching
+            if !watching.isEmpty {
+              ContinueShelf(cards: watching)
             }
             FeedShelf(title: Text("New for you"), items: browser.feed.row("new"))
             FeedShelf(title: Text("Replays"), items: browser.feed.row("replays"))
@@ -86,7 +80,7 @@ struct HomeScreen: View {
             } else if browser.pending.contains(.shows) {
               SkeletonShelf(landscape: false)
             }
-            if browser.loaded && browser.feed.rows.isEmpty && browser.history.isEmpty && browser.videos.isEmpty && browser.events.isEmpty && browser.movies.isEmpty && browser.shows.isEmpty && browser.error == nil {
+            if browser.loaded && browser.feed.rows.isEmpty && model.continueWatching.isEmpty && browser.events.isEmpty && browser.movies.isEmpty && browser.shows.isEmpty && browser.error == nil {
               Text("Nothing here yet")
                 .foregroundStyle(.secondary)
             }
@@ -183,6 +177,10 @@ struct ItemCard: View {
   @Environment(\.openVersions) private var openVersions
   let item: MediaItem
   let landscape: Bool
+  /// The Continue Watching card this is, which another screen may have.
+  var card: ContinueItem?
+
+  private var progress: Double { card.map(model.continueProgress) ?? item.progress }
 
   private var size: CGSize { Self.size(landscape: landscape) }
 
@@ -195,7 +193,7 @@ struct ItemCard: View {
       if item.opens {
         NavigationLink(value: item) { picture }.buttonStyle(.card)
       } else {
-        Button { model.play(item) } label: { picture }
+        Button { card?.session.map(model.continueHere) ?? model.play(item) } label: { picture }
           .buttonStyle(.card)
           .contextMenu {
             if item.hasVersions {
@@ -204,7 +202,7 @@ struct ItemCard: View {
           }
       }
       Text(item.episodeTitle ?? item.title).font(.callout).lineLimit(1)
-      Text(meta).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+      Text(card.map { model.continueLine($0) } ?? meta).font(.caption).foregroundStyle(.secondary).lineLimit(1)
     }
     .frame(width: size.width)
   }
@@ -213,9 +211,9 @@ struct ItemCard: View {
     ArtworkView(thumbnail: item.thumbnail, landscape: landscape)
       .frame(width: size.width, height: size.height)
       .overlay(alignment: .bottom) {
-        if item.progress > 0 {
+        if progress > 0 {
           GeometryReader { proxy in
-            Capsule().fill(.white).frame(width: proxy.size.width * item.progress, height: 6)
+            Capsule().fill(.white).frame(width: proxy.size.width * progress, height: 6)
           }
           .frame(height: 6)
           .padding(12)
@@ -369,44 +367,19 @@ struct MatchupView: View {
   }
 }
 
-/// "Continue from another screen", the first row of Home (Agent Note
-/// 2026-10-31-screen-sessions): other screens' sessions, one press
-/// continuing one here with its whole context while that screen pauses.
-struct SessionShelf: View {
-  @Environment(AppModel.self) private var model
-  let note: String?
-  let sessions: [ScreenSession]
+/// Continue Watching: what was watched last on any screen, the last first
+/// (Agent Note 2026-10-31-screen-sessions). A card on another screen names
+/// it, and one press brings it here with its whole context while that
+/// screen pauses.
+struct ContinueShelf: View {
+  let cards: [ContinueItem]
 
   var body: some View {
     VStack(alignment: .leading, spacing: 20) {
-      Text("Continue from another screen").font(.title3.bold()).padding(.horizontal, 80)
-      if let note {
-        Text(note).font(.callout).foregroundStyle(.secondary).padding(.horizontal, 80)
-      }
+      Text("Continue Watching").font(.title3.bold()).padding(.horizontal, 80)
       ScrollView(.horizontal) {
         LazyHStack(alignment: .top, spacing: 48) {
-          ForEach(sessions) { session in
-            VStack(alignment: .leading, spacing: 12) {
-              Button { model.continueHere(session) } label: {
-                ArtworkView(thumbnail: session.thumbnail, landscape: true)
-                  .frame(width: 400, height: 225)
-                  .overlay(alignment: .bottom) {
-                    if let duration = session.duration, duration > 0, !session.isLive {
-                      GeometryReader { proxy in
-                        Capsule().fill(.white).frame(width: proxy.size.width * min(1, session.livePosition() / duration), height: 6)
-                      }
-                      .frame(height: 6)
-                      .padding(12)
-                    }
-                  }
-              }
-              .buttonStyle(.card)
-              .accessibilityLabel("Continue \(session.title ?? t("Playing")) here")
-              Text(session.title ?? t("Playing")).font(.callout).lineLimit(1)
-              Text(model.sessionLine(session)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-            }
-            .frame(width: 400)
-          }
+          ForEach(cards) { ItemCard(item: $0.item, landscape: true, card: $0) }
         }
         .padding(.horizontal, 80)
         .padding(.vertical, 24)

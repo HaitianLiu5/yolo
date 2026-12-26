@@ -63,26 +63,17 @@ struct HomeScreen: View {
             if let error = browser.error {
               Text(error).foregroundStyle(.secondary).padding(.horizontal, CardsAcross.margin)
             }
-            // Another screen's session comes first: one tap continues it
-            // here (Agent Note 2026-10-31-screen-sessions).
-            if !model.continueCandidates.isEmpty {
-              SessionShelf(note: model.continueNote, sessions: model.continueCandidates)
-            }
             // What is on now comes before what was playing, as on the
             // player's home (Agent Note 2026-11-04-living-home-and-media-pool).
             FeedShelf(title: Text("Live now"), items: browser.feed.row("live"))
-            // What was playing leads, as the largest cards, titled like
-            // every row below it.
-            let history = model.notOffered(browser.history)
+            // What was playing leads, as the largest cards, on whatever
+            // screen it was (Agent Note 2026-10-31-screen-sessions).
             if browser.pending.contains(.history) {
               SkeletonShelf(landscape: true)
             }
-            if !history.isEmpty {
-              Shelf(title: Text("Recent"), items: history, landscape: true)
-            }
-            let videos = model.notOffered(browser.videos)
-            if !videos.isEmpty {
-              Shelf(title: Text("Videos"), items: videos, landscape: true, small: true, all: .videos)
+            let watching = model.continueWatching
+            if !watching.isEmpty {
+              ContinueShelf(cards: watching)
             }
             FeedShelf(title: Text("New for you"), items: browser.feed.row("new"))
             FeedShelf(title: Text("Replays"), items: browser.feed.row("replays"))
@@ -99,7 +90,7 @@ struct HomeScreen: View {
             } else if browser.pending.contains(.shows) {
               SkeletonShelf(landscape: false)
             }
-            if browser.loaded && browser.feed.rows.isEmpty && browser.history.isEmpty && browser.videos.isEmpty && browser.events.isEmpty && browser.movies.isEmpty && browser.shows.isEmpty && browser.error == nil {
+            if browser.loaded && browser.feed.rows.isEmpty && model.continueWatching.isEmpty && browser.events.isEmpty && browser.movies.isEmpty && browser.shows.isEmpty && browser.error == nil {
               Text("Nothing here yet")
                 .foregroundStyle(.secondary).padding(.horizontal, CardsAcross.margin)
             }
@@ -271,20 +262,13 @@ struct Shelf: View {
   var all: LibraryGrid.Kind?
 
   /// Enough cards for a row; See All shows the rest.
-  private static let shown = 20
+  static let shown = 20
 
   var body: some View {
     let across = CardsAcross.of(landscape: landscape, regular: sizeClass == .regular, small: small)
     VStack(alignment: .leading, spacing: 8) {
       if let title {
-        HStack(alignment: .firstTextBaseline) {
-          title.font(.title2.bold())
-          Spacer()
-          if let all, items.count > Self.shown || items.count > across.count / across.span {
-            NavigationLink("See All", value: all).font(.body)
-          }
-        }
-        .padding(.horizontal, CardsAcross.margin)
+        ShelfHeader(title: title, all: items.count > Self.shown || items.count > across.count / across.span ? all : nil)
       }
       ScrollView(.horizontal, showsIndicators: false) {
         LazyHStack(alignment: .top, spacing: CardsAcross.spacing) {
@@ -348,71 +332,46 @@ struct SkeletonCard: View {
   }
 }
 
-/// "Continue from another screen": other screens' sessions as landscape
-/// cards, the play button continuing one here with its whole context while
-/// that screen pauses.
-struct SessionShelf: View {
+/// Continue Watching: what was watched last on any screen, the last first. A
+/// card on another screen names it, and playing it brings it here with its
+/// whole context while that screen pauses.
+struct ContinueShelf: View {
   @Environment(AppModel.self) private var model
   @Environment(\.horizontalSizeClass) private var sizeClass
-  let note: String?
-  let sessions: [ScreenSession]
+  let cards: [ContinueItem]
 
   var body: some View {
     let across = CardsAcross.of(landscape: true, regular: sizeClass == .regular)
     VStack(alignment: .leading, spacing: 8) {
-      Text("Continue from another screen").font(.title2.bold()).padding(.horizontal, CardsAcross.margin)
-      if let note {
-        Text(note).font(.callout).foregroundStyle(.secondary).padding(.horizontal, CardsAcross.margin)
-      }
+      ShelfHeader(title: Text("Continue Watching"), all: cards.count > across.count / across.span ? .history : nil)
       ScrollView(.horizontal, showsIndicators: false) {
         LazyHStack(alignment: .top, spacing: CardsAcross.spacing) {
-          ForEach(sessions) { session in
-            card(session)
+          ForEach(cards.prefix(Shelf.shown)) { card in
+            ItemCard(item: card.item, landscape: true, card: card)
               .containerRelativeFrame(.horizontal, count: across.count, span: across.span, spacing: CardsAcross.spacing)
           }
         }
         .scrollTargetLayout()
+        .task(id: cards.map(\.id)) { await model.artwork?.prefetch(cards.prefix(Shelf.shown).map(\.item.thumbnail), landscape: true) }
       }
       .contentMargins(.horizontal, CardsAcross.margin, for: .scrollContent)
       .scrollTargetBehavior(.viewAligned)
     }
   }
+}
 
-  private func card(_ session: ScreenSession) -> some View {
-    VStack(alignment: .leading, spacing: 4) {
-      Button { model.continueHere(session) } label: {
-        Color.clear
-          .aspectRatio(16 / 9, contentMode: .fit)
-          .overlay { ArtworkView(thumbnail: session.thumbnail, landscape: true) }
-          .overlay {
-            Image(systemName: "play.fill")
-              .font(.title2)
-              .foregroundStyle(.white)
-              .frame(width: 52, height: 52)
-              .background(.black.opacity(0.45), in: Circle())
-              .overlay { Circle().strokeBorder(.white.opacity(0.8), lineWidth: 2) }
-          }
-          .overlay(alignment: .bottomLeading) {
-            if let duration = session.duration, duration > 0, !session.isLive {
-              GeometryReader { proxy in
-                ZStack(alignment: .leading) {
-                  Rectangle().fill(.black.opacity(0.4))
-                  Rectangle().fill(.white).frame(width: proxy.size.width * min(1, session.livePosition() / duration))
-                }
-              }
-              .frame(height: 3)
-            }
-          }
-          .clipShape(RoundedRectangle(cornerRadius: 12))
-          .contentShape(Rectangle())
-      }
-      .buttonStyle(.plain)
-      .accessibilityLabel("Continue \(session.title ?? t("Playing")) here")
-      VStack(alignment: .leading, spacing: 1) {
-        Text(session.title ?? t("Playing")).font(.subheadline).lineLimit(1)
-        Text(model.sessionLine(session)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-      }
+/// A row's title and, when it has more than it shows, See All.
+struct ShelfHeader: View {
+  let title: Text
+  let all: LibraryGrid.Kind?
+
+  var body: some View {
+    HStack(alignment: .firstTextBaseline) {
+      title.font(.title2.bold())
+      Spacer()
+      if let all { NavigationLink("See All", value: all).font(.body) }
     }
+    .padding(.horizontal, CardsAcross.margin)
   }
 }
 
@@ -426,6 +385,10 @@ struct ItemCard: View {
   let landscape: Bool
   /// A small landscape card takes the posters' corner play button.
   var small = false
+  /// The Continue Watching card this is, which another screen may have.
+  var card: ContinueItem?
+
+  private var progress: Double { card.map(model.continueProgress) ?? item.shownProgress }
 
   /// The big play button centered on a wide card, else the corner one.
   private var big: Bool { landscape && !small }
@@ -437,7 +400,7 @@ struct ItemCard: View {
         .buttonStyle(.plain)
         .overlay(alignment: big ? .center : .bottomTrailing) {
           if !item.opens {
-            Button { model.play(item) } label: {
+            Button { card?.session.map(model.continueHere) ?? model.play(item) } label: {
               Image(systemName: "play.fill")
                 .font(big ? .title2 : .footnote)
                 .foregroundStyle(.white)
@@ -459,7 +422,7 @@ struct ItemCard: View {
           }
           Text(item.episodeTitle ?? item.title).font(.subheadline).lineLimit(1)
         }
-        Text(meta).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+        Text(card.map { model.continueLine($0) } ?? meta).font(.caption).foregroundStyle(.secondary).lineLimit(1)
       }
     }
   }
@@ -470,11 +433,11 @@ struct ItemCard: View {
       .overlay { ArtworkView(thumbnail: item.thumbnail, landscape: landscape) }
       // The progress runs along the picture's bottom edge, cut by its corners.
       .overlay(alignment: .bottomLeading) {
-        if item.shownProgress > 0 {
+        if progress > 0 {
           GeometryReader { proxy in
             ZStack(alignment: .leading) {
               Rectangle().fill(.black.opacity(0.4))
-              Rectangle().fill(.white).frame(width: proxy.size.width * item.shownProgress)
+              Rectangle().fill(.white).frame(width: proxy.size.width * progress)
             }
           }
           .frame(height: 3)
@@ -533,20 +496,20 @@ struct PosterGrid: View {
   }
 }
 
-/// Every movie or every show, from a row's See All, as Infuse's library
+/// Every movie, every show, or the whole history, from a row's See All, as Infuse's library
 /// page: three posters across an iPhone, a sort chosen at the top, and
 /// with titles in order, an A to Z index down the side to jump with.
 struct LibraryGrid: View {
-  enum Kind: Hashable { case movies, shows, videos }
+  enum Kind: Hashable { case movies, shows, history }
 
   /// The orders the page offers; picking the one in use turns it around.
   enum Order: CaseIterable {
     case added, title, year, unwatched, random
 
-    /// Videos come from history, newest played first.
+    /// History lists the newest played first.
     @MainActor func name(for kind: Kind) -> String {
       switch self {
-      case .added: kind == .videos ? t("Last Played") : t("Date Added")
+      case .added: kind == .history ? t("Last Played") : t("Date Added")
       case .title: t("Title")
       case .year: t("Year")
       case .unwatched: t("Unwatched")
@@ -566,7 +529,7 @@ struct LibraryGrid: View {
     switch kind {
     case .movies: model.browser?.movies ?? []
     case .shows: model.browser?.shows ?? []
-    case .videos: model.browser?.videos ?? []
+    case .history: model.continueWatching.map(\.item)
     }
   }
 
@@ -595,11 +558,12 @@ struct LibraryGrid: View {
 
   var body: some View {
     let items = items
+    let cards = kind == .history ? Dictionary(model.continueWatching.map { ($0.item.id, $0) }, uniquingKeysWith: { a, _ in a }) : [:]
     ScrollViewReader { reader in
       ScrollView {
         LazyVGrid(columns: columns, alignment: .leading, spacing: 16) {
           ForEach(items) { item in
-            ItemCard(item: item, landscape: kind == .videos, small: true).id(item.id)
+            ItemCard(item: item, landscape: kind == .history, small: true, card: cards[item.id]).id(item.id)
           }
         }
         .padding(.horizontal, CardsAcross.margin)
@@ -609,12 +573,12 @@ struct LibraryGrid: View {
         if order == .title { LetterIndex(items: items) { reader.scrollTo($0, anchor: .top) } }
       }
     }
-    .navigationTitle(kind == .movies ? t("Movies") : kind == .shows ? t("Shows") : t("Videos"))
+    .navigationTitle(kind == .movies ? t("Movies") : kind == .shows ? t("Shows") : t("Continue Watching"))
     .navigationBarTitleDisplayMode(.inline)
     .toolbar {
       ToolbarItem(placement: .topBarTrailing) {
         Menu {
-          ForEach(Order.allCases.filter { kind != .videos || $0 != .year }, id: \.self) { choice in
+          ForEach(Order.allCases.filter { kind != .history || $0 != .year }, id: \.self) { choice in
             Button {
               if choice == order, choice != .random {
                 ascending.toggle()
@@ -646,8 +610,8 @@ struct LibraryGrid: View {
   /// Three posters across an iPhone, or two videos; more on an iPad.
   private var columns: [GridItem] {
     sizeClass == .regular
-      ? [GridItem(.adaptive(minimum: kind == .videos ? 220 : 140), spacing: CardsAcross.spacing, alignment: .top)]
-      : Array(repeating: GridItem(.flexible(), spacing: CardsAcross.spacing, alignment: .top), count: kind == .videos ? 2 : 3)
+      ? [GridItem(.adaptive(minimum: kind == .history ? 220 : 140), spacing: CardsAcross.spacing, alignment: .top)]
+      : Array(repeating: GridItem(.flexible(), spacing: CardsAcross.spacing, alignment: .top), count: kind == .history ? 2 : 3)
   }
 
   /// The title as it sorts: without leading marks such as 【 or quotes.

@@ -19,6 +19,10 @@ struct PlayerScreen: UIViewControllerRepresentable {
   var tracks: StreamTracks = .none
   var chooseSubtitles: ([String]) -> Void = { _ in }
   var chooseAudio: (String) -> Void = { _ in }
+  /// The owner's quality and its choices, as `AppModel` keeps them.
+  var chosenQuality: Int?? = nil
+  var qualityChoices: [Int] = []
+  var chooseQuality: (Int??) -> Void = { _ in }
   var share: () -> Void = {}
   /// "Move to": the other screens online that play, and the move.
   var moveTargets: [ScreenDevice] = []
@@ -57,11 +61,17 @@ struct PlayerScreen: UIViewControllerRepresentable {
       }
       overlay.addSubview(comments)
       overlay.addSubview(label)
+      let bottom = label.bottomAnchor.constraint(equalTo: overlay.bottomAnchor, constant: controller.controlsVisible ? -PlayerController.controlsHeight : -96)
       NSLayoutConstraint.activate([
         label.centerXAnchor.constraint(equalTo: overlay.centerXAnchor),
         label.widthAnchor.constraint(lessThanOrEqualTo: overlay.widthAnchor, multiplier: 0.8),
-        label.bottomAnchor.constraint(equalTo: overlay.bottomAnchor, constant: -96),
+        bottom,
       ])
+      // Over the controls while they show, so neither covers the other.
+      controller.controlsShown = { [weak overlay] shown in
+        bottom.constant = shown ? -PlayerController.controlsHeight : -96
+        UIView.animate(withDuration: 0.2) { overlay?.layoutIfNeeded() }
+      }
     }
     context.coordinator.label = label
     return controller
@@ -76,28 +86,44 @@ struct PlayerScreen: UIViewControllerRepresentable {
         chooseSubtitles([track.id])
       }
     }
-    var items: [UIMenuElement] = []
+    // Subtitles are one press away; the gear has what else can change about
+    // what plays, as the player's on the web and the phone's.
+    var first: [UIMenuElement] = []
     if !tracks.subtitles.isEmpty {
-      items.append(UIMenu(title: t("Subtitles"), image: UIImage(systemName: "captions.bubble"), options: .singleSelection, children: [off] + choices))
+      first.append(UIMenu(title: t("Subtitles"), image: UIImage(systemName: "captions.bubble"), options: .singleSelection, children: [off] + choices))
     }
+    var more: [UIMenuElement] = []
     // Audio: only with more than one track; a change is a new stream.
     if tracks.audio.count > 1 {
       let current = tracks.currentAudio
       let audio = tracks.audio.map { track in
         UIAction(title: track.label ?? t("Unknown"), state: track.id == current ? .on : .off) { _ in chooseAudio(track.id) }
       }
-      items.append(UIMenu(title: t("Audio"), image: UIImage(systemName: "speaker.wave.2"), options: .singleSelection, children: audio))
+      more.append(UIMenu(title: t("Audio"), image: UIImage(systemName: "speaker.wave.2"), options: .singleSelection, children: audio))
     }
-    if danmakuAvailable { items.append(danmakuMenu()) }
-    items.append(UIAction(title: t("Share"), image: UIImage(systemName: "qrcode")) { _ in share() })
+    if danmakuAvailable { more.append(danmakuMenu()) }
+    var last: [UIMenuElement] = []
     // Sends what plays here to another screen with its whole context
     // (Agent Note 2026-10-31-screen-sessions).
     if !moveTargets.isEmpty {
-      items.append(UIMenu(title: t("Move to"), image: UIImage(systemName: "rectangle.portrait.and.arrow.right"), children: moveTargets.map { device in
+      last.append(UIMenu(title: t("Move to"), image: UIImage(systemName: "rectangle.portrait.and.arrow.right"), children: moveTargets.map { device in
         UIAction(title: device.name) { _ in move(device.id) }
       }))
     }
-    controller.setMenus(items)
+    last.append(UIAction(title: t("Share"), image: UIImage(systemName: "qrcode")) { _ in share() })
+    let quality = qualityMenu()
+    controller.setMenus { [first, more, last] speed in
+      first + [UIMenu(title: t("Settings"), image: UIImage(systemName: "gearshape"), children: [quality, speed] + more)] + last
+    }
+  }
+
+  /// Auto, the most the media path carries, or a cap, the best first.
+  private func qualityMenu() -> UIMenu {
+    func choice(_ title: String, _ cap: Int??) -> UIAction {
+      UIAction(title: title, state: chosenQuality == cap ? .on : .off) { _ in chooseQuality(cap) }
+    }
+    return UIMenu(title: t("Quality"), image: UIImage(systemName: "slider.horizontal.3"), options: .singleSelection, children:
+      [choice(t("Auto"), nil), choice(t("Highest"), .some(nil))] + qualityChoices.reversed().map { choice(AppModel.rate($0), .some($0)) })
   }
 
   /// The player's danmaku settings, as Settings > This screen offers them.

@@ -6,8 +6,8 @@ import YoloKit
 /// The player, full screen in landscape, with the app's own controls over
 /// the picture: close, the picture's size, picture in picture, and the volume along
 /// the top; back and forward ten seconds and play or pause in the middle;
-/// the title, the timeline (played, buffered, the rest), what plays next,
-/// settings, and AirPlay along the bottom. A tap shows or hides them, and they hide
+/// the title, the timeline (played, buffered, the rest), subtitles, what plays
+/// next, settings, and AirPlay along the bottom. A tap shows or hides them, and they hide
 /// themselves while it plays; a double tap on the left or right third skips
 /// ten seconds back or forward, a press and hold plays at 2× until it lets
 /// go, and a vertical swipe sets the brightness on the left half and the
@@ -46,6 +46,9 @@ struct PlayerScreen: View {
   /// menu and does nothing else.
   @State private var pressClosesMenu = false
 
+  /// Where the bottom controls begin, which the subtitles stay above.
+  @State private var controlsTop: CGFloat?
+
   private var player: Player { model.player }
   /// The height of every button and capsule over the picture, as Infuse's.
   static let control: CGFloat = 40
@@ -54,7 +57,8 @@ struct PlayerScreen: View {
     ZStack {
       Color.black.ignoresSafeArea()
       PictureView(surface: surface, player: player.player, caption: player.caption, danmaku: model.danmaku,
-                  time: { player.position }, fill: size == .fill)
+                  time: { player.position }, fill: size == .fill,
+                  controlsTop: shown && player.current != nil ? controlsTop : nil)
         // Fit keeps clear of the side with the camera but takes the whole
         // height, home indicator's strip included, as Infuse's does.
         .ignoresSafeArea(edges: size == .fit ? .vertical : .all)
@@ -160,6 +164,7 @@ struct PlayerScreen: View {
         transport.opacity(scrubbing == nil ? 1 : 0)
         Spacer()
         bottom
+          .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { controlsTop = $0 }
       }
       .padding(.horizontal, 12)
       .padding(.top, 24)
@@ -215,20 +220,11 @@ struct PlayerScreen: View {
           .shadow(color: .black.opacity(0.4), radius: 4)
           Spacer(minLength: 16)
           HStack(spacing: 0) {
-            if model.danmaku.available {
-              let enabled = model.danmaku.settings.enabled
-              GlassIcon(systemImage: enabled ? "text.bubble.fill" : "text.bubble", label: enabled ? "Hide Danmaku" : "Show Danmaku") {
-                model.changeDanmaku(["enabled": .bool(!enabled)])
-                touched += 1
-              }
-            }
+            if !player.tracks.subtitles.isEmpty { SubtitlesMenu(model: model) }
             GlassIcon(systemImage: "list.bullet", label: "Up Next") {
               withAnimation { listing = true }
             }
-            SettingsMenu(model: model, touched: $touched)
-            if !model.moveTargets.isEmpty {
-              MoveMenu(model: model)
-            }
+            SettingsMenu(model: model)
             AirPlayButton().frame(width: PlayerScreen.control + 4, height: PlayerScreen.control)
           }
           .glassCapsule()
@@ -555,34 +551,37 @@ private struct UpNextPanel: View {
   }
 }
 
-/// Speed, quality, audio, and subtitles, as the gear's menu.
-/// "Move to": sends what plays here to another screen with its item,
-/// position, tracks, what follows, and queue; this screen pauses and the
-/// player closes once Yolo says it moved (Agent Note
-/// 2026-10-31-screen-sessions).
-private struct MoveMenu: View {
+/// The subtitles, one press away.
+private struct SubtitlesMenu: View {
   let model: AppModel
 
   var body: some View {
+    let tracks = model.player.tracks
     Menu {
-      Section("Move to") {
-        ForEach(model.moveTargets) { device in
-          Button(device.name) { model.move(to: device.id) }
-        }
+      Picker("Subtitles", selection: Binding(get: { tracks.selected.first ?? "" }, set: { id in
+        model.chooseSubtitles(id.isEmpty ? [] : [id])
+      })) {
+        Text("Off").tag("")
+        ForEach(tracks.subtitles, id: \.id) { track in Text(track.name ?? track.language ?? track.id).tag(track.id) }
       }
     } label: {
-      Image(systemName: "rectangle.portrait.and.arrow.right")
+      Image(systemName: tracks.selected.isEmpty ? "captions.bubble" : "captions.bubble.fill")
         .font(.system(size: 17))
         .foregroundStyle(.white)
         .frame(width: PlayerScreen.control + 4, height: PlayerScreen.control)
     }
-    .accessibilityLabel("Move to")
+    .menuOrder(.fixed)
+    .accessibilityLabel("Subtitles")
   }
 }
 
+/// The gear's menu, as the player's on the web: quality, speed, audio, and
+/// danmaku, then "Move to", which sends what plays here to another screen
+/// with its item, position, tracks, what follows, and queue; this screen
+/// pauses and the player closes once Yolo says it moved (Agent Note
+/// 2026-10-31-screen-sessions).
 private struct SettingsMenu: View {
   let model: AppModel
-  @Binding var touched: Int
 
   private static let speeds: [Float] = [0.5, 0.75, 1, 1.25, 1.5, 2]
 
@@ -611,6 +610,17 @@ private struct SettingsMenu: View {
     let tracks = model.player.tracks
     Menu {
       Menu {
+        Picker("Quality", selection: Binding(get: { QualityTag(model.chosenQuality) }, set: { model.chooseQuality($0.cap) })) {
+          Text("Auto").tag(QualityTag.auto)
+          Text("Highest").tag(QualityTag.capped(nil))
+          ForEach(model.qualityChoices.reversed(), id: \.self) { kbps in
+            Text(AppModel.rate(kbps)).tag(QualityTag.capped(kbps))
+          }
+        }
+      } label: {
+        Label(QualityTag(model.chosenQuality).name, systemImage: "slider.horizontal.3")
+      }
+      Menu {
         Picker("Playback Speed", selection: Binding(get: { model.player.player.defaultRate }, set: { rate in
           model.player.player.defaultRate = rate
           if model.player.isPlaying { model.player.player.rate = rate }
@@ -622,20 +632,6 @@ private struct SettingsMenu: View {
       } label: {
         Label("Playback Speed", systemImage: "gauge.with.dots.needle.33percent")
       }
-      Menu {
-        Picker("Quality", selection: Binding(get: { QualityTag(model.chosenQuality) }, set: { model.chooseQuality($0.cap) })) {
-          Text("Auto").tag(QualityTag.auto)
-          Text("Highest").tag(QualityTag.capped(nil))
-          ForEach(model.qualityChoices.reversed(), id: \.self) { kbps in
-            Text(Self.rate(kbps)).tag(QualityTag.capped(kbps))
-          }
-        }
-      } label: {
-        Label(QualityTag(model.chosenQuality).name, systemImage: "slider.horizontal.3")
-      }
-      if model.danmaku.available {
-        danmaku
-      }
       if tracks.audio.count > 1 {
         Menu {
           Picker("Audio", selection: Binding(get: { tracks.currentAudio ?? "" }, set: { model.chooseAudio($0) })) {
@@ -645,17 +641,16 @@ private struct SettingsMenu: View {
           Label(tracks.audio.first { $0.id == tracks.currentAudio }?.label ?? t("Audio"), systemImage: "music.note")
         }
       }
-      if !tracks.subtitles.isEmpty {
+      if model.danmaku.available {
+        danmaku
+      }
+      if !model.moveTargets.isEmpty {
         Menu {
-          Picker("Subtitles", selection: Binding(get: { tracks.selected.first ?? "" }, set: { id in
-            model.chooseSubtitles(id.isEmpty ? [] : [id])
-          })) {
-            Text("None").tag("")
-            ForEach(tracks.subtitles, id: \.id) { track in Text(track.name ?? track.language ?? track.id).tag(track.id) }
+          ForEach(model.moveTargets) { device in
+            Button(device.name) { model.move(to: device.id) }
           }
         } label: {
-          Label(tracks.subtitles.first { $0.id == tracks.selected.first }.map { $0.name ?? $0.language ?? $0.id } ?? t("None"),
-                systemImage: "captions.bubble")
+          Label("Move to", systemImage: "rectangle.portrait.and.arrow.right")
         }
       }
     } label: {
@@ -667,10 +662,6 @@ private struct SettingsMenu: View {
     // Opened from the bottom, a menu would list Auto last.
     .menuOrder(.fixed)
     .accessibilityLabel("Settings")
-  }
-
-  static func rate(_ kbps: Int) -> String {
-    kbps >= 1000 ? "\((Double(kbps) / 1000).formatted()) Mbps" : "\(kbps) kbps"
   }
 
   /// The quality picker's choices: Auto, or a cap (nil for the highest).
@@ -691,7 +682,7 @@ private struct SettingsMenu: View {
       switch self {
       case .auto: t("Quality: Auto")
       case .capped(nil): t("Quality: Highest")
-      case .capped(let kbps?): t("Quality: \(SettingsMenu.rate(kbps))")
+      case .capped(let kbps?): t("Quality: \(AppModel.rate(kbps))")
       }
     }
   }
@@ -1125,6 +1116,8 @@ private struct PictureView: UIViewRepresentable {
   let danmaku: Danmaku?
   let time: () -> Double
   let fill: Bool
+  /// The top of the controls on screen, in the window; nil while hidden.
+  let controlsTop: CGFloat?
 
   func makeUIView(context: Context) -> PlayerLayerView {
     let view = PlayerLayerView()
@@ -1169,6 +1162,11 @@ private struct PictureView: UIViewRepresentable {
       // The picture's size may be known by now.
       view.setNeedsLayout()
     }
+    if view.controlsTop != controlsTop {
+      view.controlsTop = controlsTop
+      view.setNeedsLayout()
+      UIView.animate(withDuration: 0.2) { view.layoutIfNeeded() }
+    }
     let gravity: AVLayerVideoGravity = fill ? .resizeAspectFill : .resizeAspect
     if view.playerLayer.videoGravity != gravity { view.playerLayer.videoGravity = gravity }
   }
@@ -1190,6 +1188,8 @@ final class PlayerLayerView: UIView {
   /// phone or an iPad held upright is far above the screen's, else the
   /// safe area's bottom.
   var captionBottom: NSLayoutConstraint?
+  /// The top of the controls while they show: the subtitles end above it.
+  var controlsTop: CGFloat?
 
   override func layoutSubviews() {
     super.layoutSubviews()
@@ -1197,7 +1197,8 @@ final class PlayerLayerView: UIView {
     if let captionBottom {
       let picture = playerLayer.videoRect
       let floor = safeAreaLayoutGuide.layoutFrame.maxY
-      let edge = (picture.height > 0 ? min(picture.maxY, floor) : floor) - 16
+      let controls = controlsTop.map { convert(CGPoint(x: 0, y: $0), from: nil).y } ?? .infinity
+      let edge = min(picture.height > 0 ? min(picture.maxY, floor) : floor, controls) - 16
       if captionBottom.constant != edge { captionBottom.constant = edge }
     }
   }

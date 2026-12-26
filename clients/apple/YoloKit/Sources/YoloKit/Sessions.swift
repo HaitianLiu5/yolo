@@ -97,6 +97,20 @@ public struct ScreenSession: Sendable, Equatable, Identifiable {
   }
 }
 
+/// One card of Continue Watching: an item, and the other screen's session
+/// that continues it here with its whole context.
+public struct ContinueItem: Sendable, Identifiable {
+  public let id: String
+  public let item: MediaItem
+  public let session: ScreenSession?
+  /// It has an entry in this profile's history, whose title and picture
+  /// `item` carries.
+  public let inHistory: Bool
+  /// The history already says what the session does; else another screen
+  /// started the item since it was read, and it is worth reading again.
+  public let current: Bool
+}
+
 /// A paired screen as the `devices` broadcast lists it: its default
 /// profile's id, and whether its session is in use (`active`).
 public struct ScreenDevice: Sendable, Equatable, Identifiable {
@@ -195,34 +209,69 @@ public struct Sessions: Sendable, Equatable {
     device(deviceId)?.name
   }
 
-  /// "Continue from another screen" (`continueCandidates()` in the player's
-  /// `store.js`): other screens' sessions of the owner's profile or this
-  /// screen's own default one, with an item not finished and not continued
-  /// elsewhere since, newest first, offline screens' too (a parked car's),
-  /// one for each profile's item, at most `max`. When another screen
-  /// continued this one's own session, that one comes first.
-  public func continueCandidates(max: Int = 3) -> [ScreenSession] {
+  /// Other screens' sessions this screen may continue
+  /// (`continueCandidates()` in the player's `store.js`): of the owner's
+  /// profile or this screen's own default one, with an item not finished and
+  /// not continued elsewhere since, newest first, offline screens' too (a
+  /// parked car's), one for each profile's item.
+  func continueCandidates() -> [ScreenSession] {
     let mine = profile?.id ?? Profile.ownerID
     var seen = Set<String>()
-    var candidates = others.values
+    return others.values
       .filter { $0.item != nil && $0.status != "idle" && $0.handedTo == nil && !$0.finished }
       .filter { [Profile.ownerID, mine].contains($0.profile.id) }
       .sorted { ($0.updatedAt ?? 0, $0.deviceId) > ($1.updatedAt ?? 0, $1.deviceId) }
       .filter { seen.insert("\($0.profile.id)|\($0.sourceKey ?? $0.deviceId)").inserted }
-    candidates = Array(candidates.prefix(max))
-    if let handedTo = own?.handedTo, let at = candidates.firstIndex(where: { $0.deviceId == handedTo }), at > 0 {
-      candidates.insert(candidates.remove(at: at), at: 0)
-    }
-    return candidates
   }
 
-  /// A history row without what "Continue from another screen" offers
-  /// (`offeredSources()` in the player's `store.js`): one item, one card.
-  /// Another profile's session is not this profile's progress, so its entry stays.
-  public func notOffered(_ history: [MediaItem]) -> [MediaItem] {
+  /// Sessions of a profile whose history this screen does not read: the
+  /// newest few.
+  private static let maxOtherProfile = 3
+
+  /// Continue Watching (`continueWatching()` in the player's `store.js`):
+  /// one row of this profile's `history` and other screens' sessions, the
+  /// last watched first, one card for one item. An entry has its session
+  /// when that screen is the last that played the item, or plays it now:
+  /// otherwise the entry's position is the newer one. A session of this
+  /// profile without an entry shows only while it plays, since its entry was
+  /// removed or is past the row's end. What plays now goes first, in an
+  /// order its reports, which alternate between screens, do not change.
+  public func continueWatching(_ history: [MediaItem], now: Date = Date()) -> [ContinueItem] {
     let mine = profile?.id ?? Profile.ownerID
-    let offered = Set(continueCandidates().filter { $0.profile.id == mine }.compactMap(\.sourceKey))
-    return history.filter { $0.sourceKey.map { !offered.contains($0) } ?? true }
+    let playing = { (session: ScreenSession) in
+      session.status != "paused" && session.inUse(online: self.device(session.deviceId)?.online ?? false, now: now)
+    }
+    var own: [String: ScreenSession] = [:]
+    var rest: [ScreenSession] = []
+    for session in continueCandidates() {
+      if session.profile.id == mine {
+        own[session.sourceKey ?? session.deviceId] = session
+      } else if rest.count < Self.maxOtherProfile {
+        rest.append(session)
+      }
+    }
+    var row: [(first: Bool, at: Double, card: ContinueItem)] = []
+    for entry in history {
+      let session = own.removeValue(forKey: entry.sourceKey ?? entry.id).flatMap { session in
+        entry.deviceId == nil || entry.deviceId == session.deviceId || playing(session) ? session : nil
+      }
+      row.append((session.map(playing) ?? false, entry.updatedAt?.timeIntervalSince1970 ?? 0,
+                  ContinueItem(id: entry.id, item: entry, session: session, inHistory: true, current: session.map { entry.deviceId == $0.deviceId } ?? true)))
+    }
+    for (key, session) in own where playing(session) {
+      guard let item = session.item.flatMap(MediaItem.init(playing:)) else { continue }
+      row.append((true, .infinity, ContinueItem(id: key, item: item, session: session, inHistory: false, current: false)))
+    }
+    for session in rest {
+      guard let item = session.item.flatMap(MediaItem.init(playing:)) else { continue }
+      row.append((playing(session), session.updatedAt ?? 0,
+                  ContinueItem(id: "\(session.profile.id)|\(item.id)", item: item, session: session, inHistory: false, current: true)))
+    }
+    return row.sorted { a, b in
+      if a.first != b.first { return a.first }
+      if a.at != b.at { return a.at > b.at }
+      return a.card.id < b.card.id
+    }.map(\.card)
   }
 
   /// Where "Move to" can send this screen's session: the other screens

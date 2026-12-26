@@ -177,7 +177,8 @@ struct UpdateView: View {
   }
 }
 
-/// What the connection to Yolo is doing, and forgetting the server.
+/// The language, the server and the app's version, and forgetting the
+/// server. What the connection is doing waits in Diagnostics.
 struct SettingsScreen: View {
   @Environment(AppModel.self) private var model
 
@@ -191,21 +192,11 @@ struct SettingsScreen: View {
               Text(verbatim: language.name).tag(ScreenLanguage?.some(language))
             }
           }
-        } header: {
-          Text("This screen")
         }
-        Section("Connection") {
-          if let paired = model.paired {
-            LabeledContent("Server", value: paired.address.host)
-            LabeledContent("Device", value: paired.credential.deviceId ?? "—")
-          }
-          LabeledContent("Realtime", value: model.realtimeLine)
-          LabeledContent("Media path", value: model.mediaPathLine)
-          LabeledContent("Playback", value: model.playbackLine)
-        }
-        Section("Version") {
-          LabeledContent("App", value: appVersion)
-          LabeledContent("Server", value: model.serverVersion ?? "—")
+        Section {
+          LabeledContent("Server", value: model.paired?.address.host ?? "—")
+          LabeledContent("Version", value: AppModel.appVersion)
+          NavigationLink("Diagnostics") { DiagnosticsScreen() }
         }
         Section {
           Button("Forget this server", role: .destructive) { Task { await model.forgetServer() } }
@@ -214,12 +205,19 @@ struct SettingsScreen: View {
       .navigationTitle(t("Settings"))
     }
   }
+}
 
-  /// The marketing version and its build, the UTC time archive.sh stamps.
-  private var appVersion: String {
-    let info = Bundle.main.infoDictionary
-    let version = info?["CFBundleShortVersionString"] as? String ?? "—"
-    guard let build = info?["CFBundleVersion"] as? String else { return version }
-    return "\(version) (\(build))"
+/// What to read when something does not play.
+private struct DiagnosticsScreen: View {
+  @Environment(AppModel.self) private var model
+
+  var body: some View {
+    Form {
+      ForEach(model.diagnostics, id: \.label) { line in
+        LabeledContent(line.label, value: line.value)
+      }
+    }
+    .navigationTitle(t("Diagnostics"))
+    .navigationBarTitleDisplayMode(.inline)
   }
 }
