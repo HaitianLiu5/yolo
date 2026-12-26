@@ -1,7 +1,7 @@
 import { state } from "./state.js";
-import { continueCandidates, inUse, offeredSources, share, sourceKeyOf, subscribe } from "./store.js";
+import { continueWatching, inUse, share, sourceKeyOf, subscribe } from "./store.js";
 import { eventLine } from "./events.js";
-import { fmt, timeAgo } from "./utils.js";
+import { timeAgo } from "./utils.js";
 import { cardElement, h, metaLine, runtime } from "./dom.js";
 import { t } from "./i18n.js";
 import { navigate, parseRoute, showPath } from "./router.js";
@@ -41,9 +41,6 @@ const queueClear = document.getElementById("queue-clear");
 const playlistsSection = document.getElementById("playlists-section");
 const playlistsList = document.getElementById("playlists-list");
 const historySection = document.getElementById("history-section");
-const takeoverSection = document.getElementById("takeover-section");
-const takeoverList = document.getElementById("takeover-list");
-const takeoverHanded = document.getElementById("takeover-handed");
 const historyList = document.getElementById("history-list");
 const moviesSection = document.getElementById("movies-section");
 const moviesList = document.getElementById("movies-list");
@@ -209,7 +206,12 @@ export function showCachedHome(rows = {}, { reveal = true } = {}) {
   if (Array.isArray(rows.queue)) shown.queue = rows.queue;
   if (Array.isArray(rows.playlists)) shown.playlists = rows.playlists;
   share(shown, { remember: false });
-  const cards = [[historySection, historyList, rows.history, "history"], [moviesSection, moviesList, rows.movies, "movie"], [showsSection, showsList, rows.shows, "show"]];
+  if (Array.isArray(rows.history)) {
+    historyEntries = rows.history;
+    drawContinue();
+    settledRows.add(historyList);
+  }
+  const cards = [[moviesSection, moviesList, rows.movies, "movie"], [showsSection, showsList, rows.shows, "show"]];
   for (const [section, list, items, type] of cards) {
     if (!Array.isArray(items)) continue;
     if (items.length) renderCardRow(list, items, { type });
@@ -350,21 +352,16 @@ export async function loadBrowseScreen({
 
   if (historyRes.status === "fulfilled") {
     context.remember({ rows: { history } });
-    if (history.length) renderCardRow(historyList, history, { type: "history" });
-    historySection.classList.toggle("hidden", history.length === 0);
+    historyEntries = history;
   }
   endSkeleton(historySection, historyList, { settled: historyRes.status === "fulfilled" });
-  if (!historyList.querySelector(".browse-card")) historySection.classList.add("hidden");
+  drawContinue();
   if (!historySection.classList.contains("hidden")) {
     hasContent = true;
     // The first cards are the likeliest taps: resolved ahead, they start
-    // sooner. Another screen's session to continue goes first, where it
-    // would start (Agent Note 2026-10-31-screen-sessions).
-    const [handover] = takeoverCandidates();
-    if (history.length && tapTarget().here) {
-      void warmPlayback([...(handover ? [warmEntry(handover)] : []), ...history.slice(0, 3).map((entry) => entry.source)].slice(0, 3));
-      warmedHandover = handover ? sessionKey(handover) : warmedHandover;
-    }
+    // sooner, another screen's session where it would start (Agent Note
+    // 2026-10-31-screen-sessions).
+    if (tapTarget().here) warmContinue(3);
   }
 
   // The libraries are known: a row that will come gets its title, one that
@@ -545,7 +542,10 @@ function exitEditMode() {
   editing = null;
   document.removeEventListener("pointerdown", handler);
   section.classList.remove("edit-mode");
-  if (section === historySection) commitHistoryDeletes();
+  if (section === historySection) {
+    commitHistoryDeletes();
+    drawContinue();
+  }
 }
 
 document.querySelectorAll(".section-done").forEach((button) => {
@@ -659,8 +659,8 @@ async function addToQueue(body) {
 
 // --- Rows of library and history cards ---------------------------------
 
-// Continue Watching is a row of 16:9 stills (a movie shows its background
-// art, not its poster); Movies and TV Shows are rows of posters.
+// Movies and TV Shows are rows of posters, events of 16:9 stills. Continue
+// Watching draws its own (drawContinue()).
 // True when it drew them, false when the row showed these items already.
 function renderCardRow(container, items, { type }) {
   if (unchanged(container, items, type)) return false;
@@ -676,12 +676,7 @@ function appendCards(container, items, { type }) {
     let meta = "";
     let progress = 0;
     let watched = false;
-    if (type === "history") {
-      meta = metaLine(runtime(item.duration), timeAgo(item.updatedAt));
-      // Yolo keeps the mark; a watched item played again shows how far.
-      watched = Boolean(item.watched);
-      progress = !isFinished(item.position, item.duration) && item.position > 0 && item.duration ? item.position / item.duration : 0;
-    } else if (type === "movie") {
+    if (type === "movie") {
       meta = metaLine(item.year, runtime(item.duration));
       watched = Boolean(item.watched);
       progress = item.resumeAt && item.duration ? item.resumeAt / item.duration : 0;
@@ -693,7 +688,7 @@ function appendCards(container, items, { type }) {
       watched = Boolean(item.watched);
       progress = item.resumeAt && item.duration ? item.resumeAt / item.duration : 0;
     }
-    const still = type === "history" || type === "event";
+    const still = type === "event";
     const el = cardElement({
       shape: still ? "still" : "poster",
       artwork: artworkImage(still ? landscapeArtwork(item.thumbnail) : item.thumbnail),
@@ -703,7 +698,7 @@ function appendCards(container, items, { type }) {
       meta,
     });
 
-    const queueRef = type === "history" ? { source: item.source } : type === "movie" || type === "event" ? { itemId: item.id } : null;
+    const queueRef = type === "movie" || type === "event" ? { itemId: item.id } : null;
     if (queueRef) {
       addCardAction(el, { kind: "queue", label: t("Add {title} to queue", { title: item.title }), icon: QUEUE_ICON, onActivate: () => addToQueue(queueRef) });
     }
@@ -711,46 +706,17 @@ function appendCards(container, items, { type }) {
       addCardAction(el, { kind: "versions", label: t("All versions of {title}", { title: item.title }), icon: VERSIONS_ICON, onActivate: () => openEpisodes(item) });
     }
 
-    if (type === "history") {
-      addCardAction(el, {
-        kind: "remove",
-        label: t("Remove {title} from history", { title: item.title }),
-        icon: CLOSE_ICON,
-        onActivate: () => {
-          el.classList.add("deleted");
-          pendingDeletes.push({ item, el });
-        },
-      });
-
-      const undoBtn = document.createElement("button");
-      undoBtn.className = "browse-card-undo";
-      undoBtn.type = "button";
-      undoBtn.setAttribute("aria-label", t("Undo removing {title}", { title: item.title }));
-      undoBtn.innerHTML = UNDO_ICON;
-      undoBtn.addEventListener("click", (event) => {
-        event.stopPropagation();
-        el.classList.remove("deleted");
-        const index = pendingDeletes.findIndex((pending) => pending.el === el);
-        if (index !== -1) pendingDeletes.splice(index, 1);
-      });
-      el.querySelector(".browse-card-thumb").appendChild(undoBtn);
-
-      addPrimaryCardAction(el, { label: t("Resume {title}", { title: item.title }), section, onActivate: () => startPlayback({ source: item.source }, { artwork: item.thumbnail }) });
-    } else {
-      addPrimaryCardAction(el, {
-        label: type === "show" ? t("Open {title}", { title: item.title }) : t("Play {title}", { title: item.title }),
-        section: queueRef ? section : null,
-        onActivate: () => {
-          if (type === "movie" || type === "event") startPlayback({ itemId: item.id }, { artwork: item.thumbnail });
-          else openEpisodes(item);
-        },
-      });
-    }
-    if (type === "history") el.dataset.sourceKey = sourceKeyOf(item.source) ?? "";
+    addPrimaryCardAction(el, {
+      label: type === "show" ? t("Open {title}", { title: item.title }) : t("Play {title}", { title: item.title }),
+      section: queueRef ? section : null,
+      onActivate: () => {
+        if (type === "movie" || type === "event") startPlayback({ itemId: item.id }, { artwork: item.thumbnail });
+        else openEpisodes(item);
+      },
+    });
     container.appendChild(el);
   }
   hydrateArtwork(container);
-  if (type === "history") markOfferedHistory();
 }
 
 // --- Rows of events (Agent Note 2026-11-06-event-libraries) --------------
@@ -901,13 +867,12 @@ function pageRow(list, { type, items, cursors, onPage = () => {} }) {
 const pendingDeletes = [];
 
 function commitHistoryDeletes() {
-  for (const { item, el } of pendingDeletes) {
+  for (const { item } of pendingDeletes) {
     api("/v1/history", { method: "DELETE", body: { sourceKey: item.sourceKey }, label: "Delete history item" }).catch(() => {});
-    el.remove();
   }
+  const gone = new Set(pendingDeletes.map(({ item }) => item.sourceKey));
+  if (gone.size) historyEntries = historyEntries.filter((entry) => !gone.has(entry.sourceKey));
   pendingDeletes.length = 0;
-  rendered.delete(historyList);
-  if (historyList.children.length === 0) historySection.classList.add("hidden");
 }
 
 // --- Play items ------------------------------------------------------
@@ -1005,71 +970,155 @@ async function playElsewhere(ref, deviceId, { replace = false } = {}) {
   }
 }
 
-// --- Continue from another screen (Agent Note 2026-10-31-screen-sessions) --
+// --- Continue Watching (Agent Note 2026-10-31-screen-sessions) -----------
 
-// The top of home: up to three other screens' sessions this screen may
-// continue (store.js continueCandidates()), each with its screen, its
-// picture and title, the position, and how long ago; one tap continues it
-// here with its whole context, and the other screen pauses. When another
-// screen continued this one's own session, that one goes first, under
-// "Continued on …". A remote, which cannot play, has no card.
-const sessionKey = (session) => `${session.deviceId}:${session.sessionId}`;
-const warmEntry = (session) => ({ source: session.item.source, startTime: session.item.isLive ? 0 : livePosition(session) });
-let warmedHandover = null;
+// One row of what this profile watched last, on any screen (store.js
+// continueWatching()). A card whose item waits or plays on another screen
+// names that screen, and one tap continues it here with its whole context
+// while the other screen pauses. A remote, which cannot play, has only the
+// history.
+let historyEntries = [];
+// The cards on the row by item, each with what it was built from: a
+// session's reports change its line and progress in place, and only a card
+// that is another one now is built again, so nothing flickers or loses focus.
+const continueCards = new Map();
+let warmedSession = null;
+// The sessions the history was read again for: another screen started an
+// item after this home loaded, and its entry, which names that screen, is
+// what keeps the card once it pauses. Yolo writes the entry just after the session's state.
+const historyAskedFor = new Set();
+const HISTORY_WRITE_MS = 2_000;
 
-function takeoverCandidates() {
-  if (context.mode && !context.mode.canPlay) return [];
-  const candidates = continueCandidates();
-  const handedTo = state.hub?.handedTo?.deviceId;
-  const at = handedTo ? candidates.findIndex((session) => session.deviceId === handedTo) : -1;
-  return at > 0 ? [candidates[at], ...candidates.slice(0, at), ...candidates.slice(at + 1)] : candidates;
+function readHistoryFor(session) {
+  const key = sessionKey(session);
+  if (!state.welcomed || historyAskedFor.has(key)) return;
+  historyAskedFor.add(key);
+  setTimeout(async () => {
+    const history = await api("/v1/history?limit=30", { label: "History" }).catch(() => null);
+    if (!history) {
+      historyAskedFor.delete(key);
+      return;
+    }
+    historyEntries = history;
+    context.remember({ rows: { history } });
+    drawContinue();
+  }, HISTORY_WRITE_MS);
 }
 
+const sessionKey = (session) => `${session.deviceId}:${session.sessionId}`;
 const screenName = (deviceId) => (state.devices || []).find((device) => device.id === deviceId)?.name ?? t("another screen");
 
-// One item, one card: Continue Watching leaves out what the row above it
-// offers, and the whole row goes when that is all it holds.
-function markOfferedHistory() {
-  const offered = offeredSources(takeoverCandidates());
-  const cards = [...historyList.querySelectorAll(".browse-card[data-source-key]")];
-  for (const card of cards) card.classList.toggle("offered-above", offered.has(card.dataset.sourceKey));
-  historySection.classList.toggle("offered-above", cards.length > 0 && cards.every((card) => card.classList.contains("offered-above")));
+const continueItems = () => continueWatching({
+  entries: historyEntries,
+  ...(context.mode && !context.mode.canPlay ? { candidates: [] } : {}),
+});
+
+function continueCard({ entry, session }) {
+  const item = session?.item ?? entry;
+  const title = entry?.title || item.title || t("Playing");
+  const thumbnail = entry?.thumbnail ?? item.thumbnail ?? null;
+  const source = item.source;
+  const el = cardElement({
+    shape: "still",
+    artwork: artworkImage(landscapeArtwork(thumbnail)),
+    // Yolo keeps the mark; a watched item played again shows how far.
+    watched: Boolean(entry?.watched),
+    progress: 1,
+    title,
+    meta: " ",
+  });
+  addCardAction(el, { kind: "queue", label: t("Add {title} to queue", { title }), icon: QUEUE_ICON, onActivate: () => addToQueue({ source }) });
+  if (entry) {
+    addCardAction(el, {
+      kind: "remove",
+      label: t("Remove {title} from history", { title }),
+      icon: CLOSE_ICON,
+      onActivate: () => {
+        el.classList.add("deleted");
+        pendingDeletes.push({ item: entry, el });
+      },
+    });
+    const undoBtn = document.createElement("button");
+    undoBtn.className = "browse-card-undo";
+    undoBtn.type = "button";
+    undoBtn.setAttribute("aria-label", t("Undo removing {title}", { title }));
+    undoBtn.innerHTML = UNDO_ICON;
+    undoBtn.addEventListener("click", (event) => {
+      event.stopPropagation();
+      el.classList.remove("deleted");
+      const index = pendingDeletes.findIndex((pending) => pending.el === el);
+      if (index !== -1) pendingDeletes.splice(index, 1);
+    });
+    el.querySelector(".browse-card-thumb").appendChild(undoBtn);
+  }
+  addPrimaryCardAction(el, {
+    label: session ? t("Continue {title} here", { title }) : t("Resume {title}", { title }),
+    section: historySection,
+    onActivate: () => (session ? continueOnThisScreen(session) : startPlayback({ source }, { artwork: thumbnail })),
+  });
+  return el;
 }
 
-function drawTakeover() {
-  const candidates = takeoverCandidates();
-  markOfferedHistory();
-  takeoverSection.classList.toggle("hidden", !candidates.length);
-  const handedTo = state.hub?.handedTo?.deviceId;
-  const handed = Boolean(handedTo) && candidates[0]?.deviceId === handedTo;
-  takeoverHanded.classList.toggle("hidden", !handed);
-  takeoverHanded.textContent = handed ? t("Continued on {device}", { device: screenName(handedTo) }) : "";
-  takeoverList.replaceChildren(...candidates.map((session) => {
-    const position = livePosition(session);
-    const duration = Number(session.item.duration) || 0;
-    const profile = session.profile && session.profile.id !== "owner" ? session.profile.name : null;
-    const el = cardElement({
-      shape: "still",
-      artwork: artworkImage(landscapeArtwork(session.item.thumbnail)),
-      progress: duration > 0 && !session.item.isLive ? position / duration : 0,
-      title: session.item.title || t("Playing"),
-      // A live stream left a while ago may have ended since.
-      meta: metaLine(screenName(session.deviceId), profile, session.item.isLive ? (inUse(session) ? t("Live") : null) : fmt(position)),
-      className: "takeover-card",
-    });
-    addPrimaryCardAction(el, {
-      label: t("Continue {title} here", { title: session.item.title || t("Playing") }),
-      onActivate: () => continueOnThisScreen(session),
-    });
-    return el;
-  }));
-  hydrateArtwork(takeoverList);
-  // The first one is the likeliest tap: resolved ahead where it would start.
-  const [first] = candidates;
-  if (first && state.welcomed && sessionKey(first) !== warmedHandover) {
-    warmedHandover = sessionKey(first);
-    void warmPlayback([warmEntry(first)]);
+// What a card says of now: its screen, whose it is, and how far.
+function updateContinueCard(el, { entry, session }) {
+  const item = session?.item ?? entry;
+  const duration = Number(item.duration) || 0;
+  const position = session ? livePosition(session) : Number(entry.position) || 0;
+  const live = Boolean(session?.item.isLive);
+  const active = session ? inUse(session) : false;
+  const profile = session?.profile && session.profile.id !== "owner" ? session.profile.name : null;
+  const at = session && (!entry || (active && session.status !== "paused")) ? session.updatedAt : entry.updatedAt;
+  el.querySelector(".browse-card-meta").textContent = metaLine(
+    session ? screenName(session.deviceId) : null,
+    profile,
+    // A live stream left a while ago may have ended since.
+    live ? (active ? t("Live") : null) : runtime(duration),
+    timeAgo(at),
+  );
+  const progress = !live && position > 0 && duration > 0 && !isFinished(position, duration) ? position / duration : 0;
+  el.querySelector(".card-progress").classList.toggle("hidden", !progress);
+  el.querySelector(".card-progress-fill").style.width = `${(progress * 100).toFixed(1)}%`;
+}
+
+function drawContinue() {
+  // Editing, the row holds still; the first load's skeletons wait for the history.
+  if (editing?.section === historySection || historySection.classList.contains("loading")) return;
+  const items = continueItems();
+  const mine = state.profile?.id ?? "owner";
+  for (const { entry, session } of items) {
+    if (session && entry?.deviceId !== session.deviceId && (session.profile?.id ?? "owner") === mine) readHistoryFor(session);
   }
+  const keys = new Set(items.map((item) => item.key));
+  for (const key of continueCards.keys()) if (!keys.has(key)) continueCards.delete(key);
+  items.forEach((item, index) => {
+    const { key, entry, session } = item;
+    const built = JSON.stringify([session && sessionKey(session), entry && [entry.sourceKey, entry.title, entry.thumbnail, entry.watched], session?.item.title, session?.item.thumbnail]);
+    let card = continueCards.get(key);
+    if (card?.built !== built) {
+      const el = continueCard(item);
+      if (card) card.el.replaceWith(el);
+      card = { el, built };
+      continueCards.set(key, card);
+    }
+    updateContinueCard(card.el, item);
+    if (historyList.children[index] !== card.el) historyList.insertBefore(card.el, historyList.children[index] ?? null);
+  });
+  while (historyList.children.length > items.length) historyList.lastElementChild.remove();
+  historySection.classList.toggle("hidden", !items.length);
+  if (items.length) homeEmpty.classList.add("hidden");
+  hydrateArtwork(historyList);
+  // Another screen's session at the front is the likeliest tap: resolved
+  // ahead where it would start, once.
+  const first = items[0]?.session;
+  if (first && state.welcomed && sessionKey(first) !== warmedSession) warmContinue(1);
+}
+
+function warmContinue(count) {
+  const items = continueItems().slice(0, count);
+  if (items[0]?.session) warmedSession = sessionKey(items[0].session);
+  void warmPlayback(items.map(({ entry, session }) => (session
+    ? { source: session.item.source, startTime: session.item.isLive ? 0 : livePosition(session) }
+    : entry.source)));
 }
 
 /** Continues `session` (another screen's) on this one, at once. */
@@ -1089,7 +1138,7 @@ export function continueOnThisScreen(session) {
   });
 }
 
-subscribe(["hub", "sessions"], drawTakeover);
+subscribe(["hub", "sessions"], drawContinue);
 
 // --- Search ------------------------------------------------------------
 
@@ -1368,7 +1417,7 @@ export function showBrowseFromEpisodes() {
   episodesSection.classList.add("hidden");
   queueSection.classList.toggle("hidden", state.queue.length === 0);
   playlistsSection.classList.toggle("hidden", state.playlists.length === 0);
-  historySection.classList.remove("hidden");
+  drawContinue();
   moviesSection.classList.remove("hidden");
   showsSection.classList.remove("hidden");
   navigate("/");
