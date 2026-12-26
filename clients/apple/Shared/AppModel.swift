@@ -380,7 +380,8 @@ final class AppModel {
       limits: load.stream.limits, profile: load.stream.profile, isLive: load.stream.isLive,
       item: load.item?["source"]?.encodedString(), path: load.stream.network, now: seconds
     )
-    if qualityChoices != quality.choices { qualityChoices = quality.choices }
+    let choices = Self.offered(quality.choices)
+    if qualityChoices != choices { qualityChoices = choices }
     player.start(load, url: url, base: base, server: paired.address)
     if player.series == nil, let api = browser?.api, let json = load.item, let item = MediaItem(playing: json) {
       Task {
@@ -554,10 +555,22 @@ final class AppModel {
   /// The owner's quality: nil for Auto, `.some(nil)` for the most the
   /// media path carries, else a cap in kbps (QualityController.choose).
   private(set) var chosenQuality: Int??
-  private(set) var qualityChoices: [Int] = QualityController.ladder
+  private(set) var qualityChoices = AppModel.offered(QualityController.ladder)
 
-  /// A cap as its menus name it.
-  static func rate(_ kbps: Int) -> String {
+  /// The rungs the menus offer, by the picture such a rate usually carries,
+  /// as the web player's do (player-menu.js). The sources choose the picture
+  /// for a rate themselves, so the rate stands beside it.
+  private static let pictures = [700: "360p", 1500: "480p", 4000: "720p", 9000: "1080p"]
+
+  private static func offered(_ rungs: [Int]) -> [Int] { rungs.filter { pictures[$0] != nil } }
+
+  /// A cap as the menus name it.
+  static func qualityName(_ kbps: Int) -> String { pictures[kbps] ?? rate(kbps) }
+
+  /// A cap as the menus offer it, with its rate.
+  static func qualityChoice(_ kbps: Int) -> String { "\(qualityName(kbps)) · \(rate(kbps))" }
+
+  private static func rate(_ kbps: Int) -> String {
     kbps >= 1000 ? "\((Double(kbps) / 1000).formatted()) Mbps" : "\(kbps) kbps"
   }
 

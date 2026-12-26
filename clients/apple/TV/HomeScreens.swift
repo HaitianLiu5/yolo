@@ -229,7 +229,7 @@ struct ItemCard: View {
   private var meta: String {
     switch item.kind {
     case .show:
-      return item.episodes.map { t("\($0) episodes") } ?? t("Series")
+      return item.episodeCount ?? t("Series")
     case .episode:
       let number = [item.season.map { t("S\($0)") }, item.episode.map { t("E\($0)") }].compactMap { $0 }.joined(separator: " · ")
       return [number.isEmpty ? nil : number, runtime].compactMap { $0 }.joined(separator: " · ")

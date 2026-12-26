@@ -113,6 +113,16 @@
         }
       }
     },
+    "1 episode" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 集"
+          }
+        }
+      }
+    },
     "A live stream cannot be downloaded." : {
       "localizations" : {
         "zh-Hans" : {
@@ -1315,16 +1325,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "媒体库中没有与“%@”匹配的内容。"
-          }
-        }
-      }
-    },
-    "Nothing plays after this." : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "接下来没有要播放的内容。"
           }
         }
       }
