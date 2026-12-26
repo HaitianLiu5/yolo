@@ -35,7 +35,7 @@ public struct ScreenSession: Sendable, Equatable, Identifiable {
   public let sessionId: String?
   public let status: String
   /// The item with its Source; nil when the screen plays nothing.
-  public let item: JSONValue?
+  public private(set) var item: JSONValue?
   public let position: Double
   /// When `position` was reported, in seconds since 1970.
   public let positionAt: Double?
@@ -53,7 +53,7 @@ public struct ScreenSession: Sendable, Equatable, Identifiable {
     self.deviceId = deviceId
     sessionId = json["sessionId"]?.string
     status = json["status"]?.string ?? "idle"
-    item = json["item"].flatMap { $0.isNull ? nil : $0 }
+    item = Titles.shared.shown(json["item"].flatMap { $0.isNull ? nil : $0 })
     position = max(0, json["position"]?.number ?? 0)
     positionAt = json["positionAt"]?.number.flatMap { $0 > 0 ? $0 / 1000 : nil }
     updatedAt = json["updatedAt"]?.number.map { $0 / 1000 }
@@ -61,6 +61,8 @@ public struct ScreenSession: Sendable, Equatable, Identifiable {
     handedTo = json["handedTo"]?["deviceId"]?.string
     handedFrom = json["handedFrom"]?["deviceId"]?.string
   }
+
+  mutating func retitle() { item = Titles.shared.shown(item) }
 
   public var title: String? { item?["title"]?.string }
   public var thumbnail: String? { item?["thumbnail"]?.string }
@@ -187,6 +189,12 @@ public struct Sessions: Sendable, Equatable {
       others[session.deviceId] = nil
     }
     return false
+  }
+
+  /// Yolo gave titles this screen lacked: the sessions take them.
+  public mutating func retitle() {
+    own?.retitle()
+    for id in others.keys { others[id]?.retitle() }
   }
 
   /// A `devices` broadcast; `profiles` comes with it on protocol 2.

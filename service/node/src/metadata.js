@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import { inLanguage, isUnmatched, mergeDetails, normalizeDetails, parseReleaseTitle, sourceKey, withPhotos, WORK_KINDS, workTitle, YoloError } from "@useyolo/core";
+import { inLanguage, isUnmatched, mergeDetails, normalizeDetails, parseReleaseTitle, sourceKey, titleIn, withPhotos, WORK_KINDS, workTitle, writtenIn, YoloError } from "@useyolo/core";
 
 // The node's metadata (Agent Note 2026-10-25-metadata-plugins). Metadata
 // plugins say what an item is and describe that work; this module asks them.
@@ -501,10 +501,10 @@ export function createMetadata({
     draining = true;
     try {
       while (queue.length) {
-        const { source, own } = queue.shift();
+        const { source, own, shown } = queue.shift();
         try {
           const entry = await resolve(source, typeof own === "function" ? await own() : own);
-          await build(entry, sourceKey(source));
+          await build(entry, sourceKey(source), { shown });
         } catch (error) {
           logger.warn?.(`[metadata] ${sourceKey(source)}: ${message(error)}`);
         }
@@ -514,10 +514,12 @@ export function createMetadata({
     }
   }
 
-  function enqueue(source, own) {
+  // `shown` is the screen's language the work is wanted in, or null.
+  function enqueue(source, own, shown = null) {
     const key = sourceKey(source);
-    if (running.has(key) || queue.some((item) => sourceKey(item.source) === key) || queue.length >= MAX_QUEUE) return;
-    queue.push({ source, own });
+    const asked = askedIn(shown);
+    if ((!shown && running.has(key)) || queue.some((item) => sourceKey(item.source) === key && askedIn(item.shown) === asked) || queue.length >= MAX_QUEUE) return;
+    queue.push({ source, own, shown });
     setTimeout(drain, 0).unref?.();
   }
 
@@ -618,6 +620,35 @@ export function createMetadata({
           ...(picture ? { thumbnail: picture } : {}),
         };
       }));
+    },
+
+    /**
+     * Listed items' titles in `language`, from the caches alone: for each of
+     * `items` ({ source, title, kind? }) { title, episodeTitle? }, or null to
+     * keep its own. `pending` says some were queued to be looked up, one at a
+     * time, and may have a title when asked again.
+     */
+    async titles(items, language) {
+      let pending = false;
+      const titles = await Promise.all(items.map(async ({ source, title, kind }) => {
+        if (!registry.list().length || kind === "event" || writtenIn(title, language)) return null;
+        const key = sourceKey(source);
+        const later = () => {
+          pending = true;
+          enqueue(source, () => sources.details(source), language);
+        };
+        const entry = cache.get("match", key);
+        // Only a library's own works are identified for a list: a web video
+        // nobody played would cost its site's lookup and the owner's model.
+        if (!entry) {
+          if (WORK_KINDS.includes(kind)) later();
+          return null;
+        }
+        const metadata = await build(entry, key, { cachedOnly: true, shown: language }).catch(() => null);
+        if (metadata?.stale) later();
+        return metadata?.from ? titleIn({ title, kind }, metadata.details, language) : null;
+      }));
+      return { titles, pending };
     },
 
     /** Works by name across the plugins, for an agent correcting a match. */

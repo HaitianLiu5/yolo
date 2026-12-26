@@ -45,7 +45,9 @@ public struct APIClient: Sendable {
     guard (200..<300).contains(response.statusCode) else {
       throw YoloAPIError.from(status: response.statusCode, body: data.json, label: "\(method) \(path)")
     }
-    return data.json ?? .null
+    let answer = data.json ?? .null
+    Titles.shared.learn(answer)
+    return answer
   }
 
   /// A one-time realtime ticket, valid for 30 seconds

@@ -64,6 +64,7 @@ final class AppModel {
   /// answers (`screen_busy`).
   var busy: BusyMove?
   /// The session of another screen whose item the home warmed last.
+  @ObservationIgnored private var askingTitles: Task<Void, Never>?
   @ObservationIgnored private var warmedHandover: String?
   /// The other screens' sessions the history was read again for.
   @ObservationIgnored private var historyReadFor: Set<String> = []
@@ -304,6 +305,7 @@ final class AppModel {
       realtimeStatus = status
     case .message(let message, let welcomed):
       remember(message)
+      defer { askTitles() }
       if let welcome = Welcome(message) {
         deviceId = welcome.deviceId ?? deviceId
         if let language = welcome.language { Language.shared.heardAccount(language.string) }
@@ -367,6 +369,35 @@ final class AppModel {
     }
   }
 
+  /// Titles the Hub gave in another language than this screen shows: Yolo is
+  /// asked for them, and again while it still looks some up.
+  private func askTitles() {
+    guard askingTitles == nil, let api = browser?.api else { return }
+    askingTitles = Task { [weak self] in
+      defer { self?.askingTitles = nil }
+      while true {
+        let (learned, pending) = await api.askTitles()
+        guard let self, !Task.isCancelled else { return }
+        if learned { self.retitle() }
+        guard pending else { return }
+        try? await Task.sleep(for: .seconds(8))
+        self.retitle()
+      }
+    }
+  }
+
+  private func retitle() {
+    sessions.retitle()
+    player.retitle()
+  }
+
+  /// The screen's language changed: the home and the titles come in it.
+  func languageChanged() {
+    retitle()
+    askTitles()
+    Task { await browser?.load() }
+  }
+
   private func start(_ load: Load) {
     guard let paired, let url = load.stream.mediaURL(server: paired.address) else {
       player.send("error", [
@@ -383,6 +414,7 @@ final class AppModel {
     let choices = Self.offered(quality.choices)
     if qualityChoices != choices { qualityChoices = choices }
     player.start(load, url: url, base: base, server: paired.address)
+    player.retitle()
     if player.series == nil, let api = browser?.api, let json = load.item, let item = MediaItem(playing: json) {
       Task {
         guard let series = try? await api.details(of: item).series, player.current?.item?["source"] == json["source"] else { return }

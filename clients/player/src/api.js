@@ -14,6 +14,7 @@ import { readStoredJson, writeStoredJson } from "./stored.js";
 const STORAGE_KEY = "yolo.device";
 let credential = load();
 let onUnauthorized = () => {};
+let onAnswer = () => {};
 
 function load() {
   const value = readStoredJson(STORAGE_KEY);
@@ -40,6 +41,11 @@ export function saveCredential(value) {
 
 export function setUnauthorizedHandler(handler) {
   onUnauthorized = handler;
+}
+
+/** `listener(data)` reads every answer before its caller does (titles.js). */
+export function setAnswerListener(listener) {
+  onAnswer = listener;
 }
 
 export class ApiError extends Error {
@@ -79,5 +85,6 @@ export async function api(path, { method = "GET", body, timeoutMs = 15_000, labe
       details: error?.details ?? null,
     });
   }
+  onAnswer(response.data);
   return response.data;
 }

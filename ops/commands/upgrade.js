@@ -12,6 +12,9 @@ import { parseJsonOutput, run as exec, wrangler } from "../lib/run.js";
 import { serviceStatus } from "../lib/service.js";
 import { currentWorkerVersion } from "./deploy.js";
 
+const DOCTOR_ATTEMPTS = 4;
+const DOCTOR_WAIT_MS = 15_000;
+
 export const summary = "Move this deploy checkout to a newer release: back up D1, migrate, restart the node, deploy the Worker, then doctor";
 export const usage = "upgrade [--to vX.Y.Z] [--approve] [--remote <name>] [--allow-branch]";
 export const options = {
@@ -175,9 +178,19 @@ export async function run({ values, p }) {
     steps.push({ id: "node", status: "needs_human", message: `Restart the node from this checkout now (no service ${ctx.instance.services.node} is loaded)`, fix: "npm run yolo -- service install node" });
   }
   if (!(await sub("deploy", ["deploy", "--message", `Upgrade to v${target}`]))) return finished("failed", "The Worker deploy failed");
-  const doctor = await cli(p, ["doctor"], { log });
-  const versions = doctor.versions ?? {};
-  const same = versions.worker === target && (versions.node === target || !node.loaded);
+  // A new Worker reaches Cloudflare's data centers over some seconds, and a
+  // node that just started can be slow to answer once: what doctor finds is
+  // asked again before it counts.
+  let doctor;
+  let versions;
+  let same;
+  for (let attempt = 0; attempt < DOCTOR_ATTEMPTS; attempt += 1) {
+    if (attempt) await new Promise((resolve) => setTimeout(resolve, DOCTOR_WAIT_MS));
+    doctor = await cli(p, ["doctor"], { log });
+    versions = doctor.versions ?? {};
+    same = versions.worker === target && (versions.node === target || !node.loaded);
+    if (doctor.status === "ok" && same) break;
+  }
   steps.push({ id: "doctor", status: doctor.status === "ok" && same ? "done" : "fail", message: `${doctor.summary}; Worker ${versions.worker ?? "?"}, node ${versions.node ?? "?"}`, detail: doctor.checks?.filter((check) => check.status === "fail" || check.status === "warn") });
   return finished(doctor.status === "ok" && same ? "ok" : "failed", doctor.status === "ok" && same ? `Upgraded to v${target}` : "Upgraded, but doctor found problems");
 }

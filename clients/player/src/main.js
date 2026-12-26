@@ -4,7 +4,7 @@ import { state } from "./state.js";
 import { nextAvailable, previousAvailable, share, sourceKeyOf, subscribe, upNextFor } from "./store.js";
 import { createDetails } from "./details.js";
 import { initRouter, parseRoute, navigate } from "./router.js";
-import { closeMenus, initControls, noteInputMode, showControls, showPlaybackNotice, updatePlayButton, updateTransport, updateVolumeButton } from "./controls.js";
+import { closeMenus, initControls, mediaTitleText, noteInputMode, setMediaTitle, showControls, showPlaybackNotice, updatePlayButton, updateTransport, updateVolumeButton } from "./controls.js";
 import { tvName } from "./device-fingerprint.js";
 import { initTvRemote } from "./tv-remote.js";
 import {
@@ -19,6 +19,7 @@ import { seekHere, seekToTime } from "./seek.js";
 import { rejoinBuilt, rejoinHubItem, rejoinHubStream } from "./stream-recovery.js";
 import { clearStartLoading, noteStreamArrived, showLoading, showPlaybackError } from "./player-screens.js";
 import { showStatus } from "./status.js";
+import { setTitlesListener, shownTitle } from "./titles.js";
 import { endedMessage, initUpNext, showingFinished } from "./up-next.js";
 import { createOwnActions, createSettledCommands, danmakuToApply, missedCommands, subtitlesToFollow } from "./missed-commands.js";
 import {
@@ -761,6 +762,15 @@ function followAccountLanguage(value) {
   return true;
 }
 
+// Yolo knows titles in this screen's language that it lacked: what the Hub
+// sent draws again with them, and so does the player's title.
+setTitlesListener(() => {
+  share({ hub: state.hub, sessions: state.sessions, queue: state.queue });
+  const shown = mediaTitleText();
+  const title = shownTitle(state.source, shown);
+  if (title !== shown) setMediaTitle(title);
+});
+
 function handleMessage(message, { welcomed = true } = {}) {
   switch (message.type) {
     case "welcome":
@@ -1194,7 +1204,7 @@ function onLoad(message) {
   // A new stream of what already plays keeps the picture and a spinner.
   if (!optimistic && !state.player) noteStreamArrived({ artwork: stream.thumbnail || message.item?.thumbnail || null });
   noteStreamSelected({ reason: message.reason || null, stream, source: state.source, startTime, autoplay: message.autoplay !== false });
-  void play(delivery.url || delivery.videoUrl, stream.title, {
+  void play(delivery.url || delivery.videoUrl, shownTitle(state.source, stream.title), {
     isLive: stream.isLive,
     liveDvr: stream.liveDvr || null,
     duration: stream.duration || 0,

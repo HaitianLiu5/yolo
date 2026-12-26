@@ -416,7 +416,7 @@ const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hang
 // Whether `value` is written for someone who reads `language`, by its script:
 // enough to tell a translation from a title a database had none for. Only
 // the languages a screen can show are judged; for others nothing is.
-function writtenIn(value, language) {
+export function writtenIn(value, language) {
   const words = String(value ?? "");
   const base = String(language ?? "").split("-")[0].toLowerCase();
   if (base === "zh") return /\p{Script=Han}/u.test(words) && !/[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(words);
@@ -460,6 +460,31 @@ export function inLanguage(details, work, language) {
   const people = peopleInLanguage(details.people, work.people, { reads, pick });
   if (people) out.people = people;
   return out;
+}
+
+// An episode's title as workTitle() writes it.
+const TITLED_EPISODE = /^.+ S\d+E\d+(?: — (.+))?$/;
+
+/**
+ * The title a list shows for an item in `language`: { title, episodeTitle? }
+ * from `work`, or null when the item's own `title` is already in it or the
+ * work has none in it. A listed item has one title, so an episode's keeps
+ * its own name after the translated show when a database has only a number.
+ */
+export function titleIn({ title, kind = null } = {}, work, language) {
+  if (!language || !work || !title || kind === "season" || writtenIn(title, language)) return null;
+  const series = work.series;
+  if (kind === "show") {
+    const name = work.show?.title ?? series?.title ?? work.title;
+    return writtenIn(name, language) ? { title: name } : null;
+  }
+  if (series?.title && series.season != null && series.episode != null) {
+    const own = TITLED_EPISODE.exec(title)?.[1] ?? null;
+    const name = series.episodeTitle && !(own && NUMBERED_EPISODE.test(series.episodeTitle)) ? series.episodeTitle : own;
+    const shown = workTitle({ kind: "episode", series: { ...series, episodeTitle: name } });
+    return writtenIn(shown, language) ? { title: shown, ...(name ? { episodeTitle: name } : {}) } : null;
+  }
+  return writtenIn(work.title, language) ? { title: work.title } : null;
 }
 
 // A person the work knows by either name takes its name for them; when it
