@@ -1,0 +1,34 @@
+# Bilingual-pair consistency record for 2026-12-26-local-release-builder.md (.agents/notes/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   npm run verify-translation-pairing -- --write .agents/notes/implemented/process/2026-12-26-local-release-builder.md
+/agent-note-a-builder-on-the-maintainer-s-mac-releases-yolo:
+  en: 8556f5d6de0d9b7c
+  zh: fae4e8c51276a7ef
+/agent-note-a-builder-on-the-maintainer-s-mac-releases-yolo/problem:
+  en: 72420812b889d8cd
+  zh: 056ee6be207a6354
+/agent-note-a-builder-on-the-maintainer-s-mac-releases-yolo/decision:
+  en: a15c7c13f167e5ac
+  zh: 63bcc2ef60c2f344
+/agent-note-a-builder-on-the-maintainer-s-mac-releases-yolo/decision/what-runs:
+  en: 1062cc773e5086cb
+  zh: 598f6f97d6026ce0
+/agent-note-a-builder-on-the-maintainer-s-mac-releases-yolo/decision/where-it-reports:
+  en: 2afd1e348e626851
+  zh: e801a7712b8cddff
+/agent-note-a-builder-on-the-maintainer-s-mac-releases-yolo/decision/what-it-never-does:
+  en: 495a2d208b3cb2e9
+  zh: 9c3ca3a7406de5d3
+/agent-note-a-builder-on-the-maintainer-s-mac-releases-yolo/decision/signing-and-the-one-sign-in:
+  en: fb49f52262f94f6c
+  zh: 94fe30d6d08fcc0f
+/agent-note-a-builder-on-the-maintainer-s-mac-releases-yolo/decision/keeping-the-builder-current:
+  en: e2dfcdd82ad667c2
+  zh: 4935bae509549444
+/agent-note-a-builder-on-the-maintainer-s-mac-releases-yolo/alternatives-considered:
+  en: 4309a8bb17847615
+  zh: 211b32471e0d28b4
+/agent-note-a-builder-on-the-maintainer-s-mac-releases-yolo/consequences:
+  en: 16c39164628405c2
+  zh: 539b0244aa69fca7
