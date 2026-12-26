@@ -145,7 +145,8 @@ function people(value) {
     seen.add(`${name}\n${role}`);
     const character = text(person.character, 100);
     const photo = picture(person.photo);
-    out.push({ name, role, ...(character ? { character } : {}), ...(photo ? { photo } : {}) });
+    const originalName = text(person.originalName, 100);
+    out.push({ name, role, ...(character ? { character } : {}), ...(photo ? { photo } : {}), ...(originalName && originalName !== name ? { originalName } : {}) });
     if (out.length >= MAX_PEOPLE) break;
   }
   return out.length ? out : null;
@@ -387,11 +388,27 @@ export function workTitle(details) {
 
 const has = (value) => value !== null && value !== undefined && !(Array.isArray(value) && !value.length);
 
-// People of the source with the photos metadata has for the same names.
-function withPhotos(people, from) {
+// A person's names, without case, accents, spaces, or punctuation: the one
+// shown, and the one they go by in their own language.
+const personNames = (person) => [person.name, person.originalName].filter(Boolean)
+  .map((name) => name.normalize("NFKD").toLowerCase().replace(/[\p{M}\s\p{P}]+/gu, "")).filter(Boolean);
+
+/**
+ * `people` with the photos `from` has for the same persons, by either of
+ * their names, so a library's "Tony Leung" finds the photo a database keeps
+ * under 梁朝伟. Someone whose photo is known keeps it.
+ */
+export function withPhotos(people, from) {
   if (!Array.isArray(people) || !Array.isArray(from)) return people;
-  const photos = new Map(from.filter((person) => person.photo).map((person) => [person.name.toLowerCase(), person.photo]));
-  return people.map((person) => (person.photo || !photos.has(person.name.toLowerCase()) ? person : { ...person, photo: photos.get(person.name.toLowerCase()) }));
+  const photos = new Map();
+  for (const person of from) {
+    if (!person.photo) continue;
+    for (const name of personNames(person)) if (!photos.has(name)) photos.set(name, person.photo);
+  }
+  return people.map((person) => {
+    const photo = person.photo ?? personNames(person).map((name) => photos.get(name)).find(Boolean);
+    return photo ? { ...person, photo } : person;
+  });
 }
 
 /**
@@ -443,6 +460,8 @@ export function mergeDetails(source, metadata) {
       delete merged.tags;
     }
   }
+  // The other name only finds photos; nothing shows it.
+  if (merged.people) merged.people = merged.people.map(({ originalName: _, ...person }) => person);
   if (match) merged.metadata = match;
   return normalizeDetails(merged);
 }

@@ -99,12 +99,13 @@ export function createTmdbMetadata({ key, fetch, cacheDir = null, language: pref
   const people = (credits, aggregate = false) => {
     const cast = (credits?.cast ?? []).slice(0, MAX_CAST).map((person) => ({
       name: person.name,
+      originalName: person.original_name,
       role: "cast",
       character: aggregate ? person.roles?.[0]?.character : person.character,
       photo: image(person.profile_path, "w185"),
     }));
     const crew = (credits?.crew ?? []).filter((person) => ["Director", "Creator", "Writer"].includes(person.job ?? person.jobs?.[0]?.job))
-      .slice(0, 4).map((person) => ({ name: person.name, role: (person.job ?? person.jobs?.[0]?.job).toLowerCase(), photo: image(person.profile_path, "w185") }));
+      .slice(0, 4).map((person) => ({ name: person.name, originalName: person.original_name, role: (person.job ?? person.jobs?.[0]?.job).toLowerCase(), photo: image(person.profile_path, "w185") }));
     return [...cast, ...crew];
   };
   const rating = (value) => (Number(value) > 0 ? [{ value: Number(value), max: 10, source: "audience" }] : []);
@@ -137,7 +138,7 @@ export function createTmdbMetadata({ key, fetch, cacheDir = null, language: pref
     }
     const episode = await tmdb.get(`/tv/${id}/season/${candidate.season}/episode/${candidate.episode}`, { ...query, append_to_response: "credits" });
     if (!episode) return { kind: "episode", series: { title: show.name, season: candidate.season, episode: candidate.episode }, ...about };
-    const guests = (episode.credits?.guest_stars ?? []).slice(0, 4).map((person) => ({ name: person.name, role: "guest", character: person.character, photo: image(person.profile_path, "w185") }));
+    const guests = (episode.credits?.guest_stars ?? []).slice(0, 4).map((person) => ({ name: person.name, originalName: person.original_name, role: "guest", character: person.character, photo: image(person.profile_path, "w185") }));
     return {
       kind: "episode",
       title: episode.name,

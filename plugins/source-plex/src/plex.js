@@ -46,12 +46,12 @@ export function subtitleLabel(sub) {
     if (/forced|强制/i.test(title) || display.includes("Forced")) label += "（强制）";
     return label;
   }
-  let label = display || sub.language || title || "Unknown";
+  let label = known(display) || known(sub.language) || title;
   const flags = [];
   if ((/sdh/i.test(title) || display.includes("SDH")) && !label.includes("SDH")) flags.push("SDH");
   if ((/forced/i.test(title) || display.includes("Forced")) && !label.includes("Forced") && !label.includes("强制")) flags.push("强制");
   if (/signs/i.test(title)) flags.push("标识");
-  return flags.length ? `${label} (${flags.join(", ")})` : label;
+  return flags.length ? `${label} (${flags.join(", ")})`.trim() : label;
 }
 
 export function itemFromMetadata(m) {
@@ -115,6 +115,8 @@ const photo = (thumb) => (typeof thumb === "string" && /^https?:\/\//.test(thumb
 // Plex's summary, cast and crew, dates, genres, ratings, and its own watch
 // record. An episode's cast comes from its show when the episode lists few.
 export function detailsFromMetadata(m, show = null) {
+  const crew = (list, role) => (Array.isArray(list) ? list : []).filter((person) => person?.tag)
+    .map((person) => ({ name: person.tag, role, ...(photo(person.thumb) ? { photo: photo(person.thumb) } : {}) }));
   const cast = (list) => (Array.isArray(list) ? list : []).filter((role) => role?.tag).map((role) => ({
     name: role.tag, role: "cast", character: role.role || null, ...(photo(role.thumb) ? { photo: photo(role.thumb) } : {}),
   }));
@@ -129,10 +131,10 @@ export function detailsFromMetadata(m, show = null) {
     duration: seconds(m.duration),
     people: [
       ...castList.slice(0, 10),
-      ...tags(m.Director).map((name) => ({ name, role: "director" })),
-      ...tags(m.Writer).map((name) => ({ name, role: "writer" })),
+      ...crew(m.Director, "director"),
+      ...crew(m.Writer, "writer"),
       ...showCast.slice(0, 10),
-      ...tags(m.Producer).map((name) => ({ name, role: "producer" })),
+      ...crew(m.Producer, "producer"),
     ],
     genres: tags(m.Genre).length ? tags(m.Genre) : tags(show?.Genre),
     tags: [...tags(m.Label), ...tags(m.Collection)],
@@ -149,14 +151,22 @@ export function detailsFromMetadata(m, show = null) {
   };
 }
 
+// Plex calls a track without a language "Unknown (AAC Stereo)", in English
+// on every screen. Its name is then what is known of it, "AAC Stereo", or
+// none, which each screen says in its own language.
+const known = (name) => {
+  const text = String(name ?? "").trim();
+  return /^unknown\b/i.test(text) ? (/^unknown\s*\((.+)\)$/i.exec(text)?.[1] ?? "") : text;
+};
+
 // Track ids stay `plex:<streamId>`, as saved track choices refer to them.
 export function tracksFromPart(part) {
   const streams = part?.Stream || [];
   const track = (stream, kind, format) => ({
     id: `plex:${stream.id}`,
     kind,
-    language: stream.languageCode || stream.language || "",
-    name: kind === "subtitle" ? subtitleLabel(stream) : stream.displayTitle || stream.title || stream.language || "Unknown",
+    language: stream.languageCode || known(stream.language),
+    name: kind === "subtitle" ? subtitleLabel(stream) : known(stream.displayTitle) || known(stream.title) || known(stream.language),
     auto: false,
     format,
     default: Boolean(stream.selected || stream.default),

@@ -5377,6 +5377,14 @@ dialog.picker {
   overflow: hidden;
 }
 
+.details-initials {
+  display: grid;
+  place-items: center;
+  background: rgb(255 255 255 / 10%);
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
 .details-person-name {
   font-size: var(--fs-meta);
   color: var(--text-primary);

@@ -165,8 +165,9 @@ export { agentInstructions, agentRequestText } from "./agent.js";
  * @property {string} [date]  Release or upload date: "YYYY-MM-DD", "YYYYMMDD", or an ISO date-time.
  * @property {number} [year]
  * @property {number} [duration]  Seconds.
- * @property {Array<{ name: string, role?: string, character?: string, photo?: string }>} [people]  `photo`: a picture of
- *   the person (an http(s) image, or in a metadata plugin's answer "local:<ref>").
+ * @property {Array<{ name: string, role?: string, character?: string, photo?: string, originalName?: string }>} [people]  `photo`: a picture of
+ *   the person (an http(s) image, or in a metadata plugin's answer "local:<ref>"). `originalName`: the name
+ *   they go by in another language, which only finds their photo for a source that names them so.
  *   Cast and crew, or who published it: role "cast" (the default), "director", "writer", "producer",
  *   "channel", "uploader", "artist", … The most important first.
  * @property {string[]} [genres]

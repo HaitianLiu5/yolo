@@ -97,7 +97,7 @@ struct PlayerScreen: UIViewControllerRepresentable {
     if tracks.audio.count > 1 {
       let current = tracks.currentAudio
       let audio = tracks.audio.map { track in
-        UIAction(title: track.label ?? t("Unknown"), state: track.id == current ? .on : .off) { _ in chooseAudio(track.id) }
+        UIAction(title: trackName(track.name, language: track.language), state: track.id == current ? .on : .off) { _ in chooseAudio(track.id) }
       }
       more.append(UIMenu(title: t("Audio"), image: UIImage(systemName: "speaker.wave.2"), options: .singleSelection, children: audio))
     }

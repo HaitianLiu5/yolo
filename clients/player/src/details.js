@@ -2,6 +2,7 @@ import { api } from "./api.js";
 import { artworkImage, hydrateArtwork } from "./artwork.js";
 import { dismissible, h, metaLine, runtime } from "./dom.js";
 import { t } from "./i18n.js";
+import { genreName, roleName } from "./labels.js";
 
 // What an item is (Agent Note 2026-10-25-metadata-plugins): a sheet over the
 // player with its picture, synopsis, and cast with photos, from
@@ -11,14 +12,19 @@ import { t } from "./i18n.js";
 
 const SEASON_EPISODE = (series) => (series?.season != null && series?.episode != null ? `S${series.season} · E${series.episode}` : null);
 
+const initials = (name) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((word) => [...word][0]).join("");
+
 function people(list) {
   const shown = (list ?? []).filter((person) => person.role !== "channel").slice(0, 16);
   if (!shown.length) return null;
   const row = h("ul", { class: "details-people", role: "list" }, shown.map((person) => {
-    const face = h("span", { class: "details-face", html: artworkImage(person.photo ?? null) });
+    // Initials where there is no photo, as the Apple apps draw them.
+    const face = person.photo
+      ? h("span", { class: "details-face", html: artworkImage(person.photo) })
+      : h("span", { class: "details-face details-initials", "aria-hidden": "true", text: initials(person.name) });
     return h("li", { class: "details-person" }, face,
       h("span", { class: "details-person-name", text: person.name }),
-      person.character || person.role !== "cast" ? h("span", { class: "details-person-role", text: person.character ?? person.role }) : null);
+      person.character || person.role !== "cast" ? h("span", { class: "details-person-role", text: person.character ?? roleName(person.role) }) : null);
   }));
   return h("section", { class: "details-section" }, h("h2", { text: t("Cast and crew") }), row);
 }
@@ -29,7 +35,7 @@ export function detailsBody(item) {
   const series = item.series;
   const heading = item.kind === "episode" && series?.title ? series.title : item.title;
   const subtitle = item.kind === "episode" && series?.episodeTitle ? series.episodeTitle : null;
-  const meta = metaLine(SEASON_EPISODE(series), item.year, runtime(item.duration), (item.genres ?? []).slice(0, 3).join(", "), item.contentRating);
+  const meta = metaLine(SEASON_EPISODE(series), item.year, runtime(item.duration), (item.genres ?? []).slice(0, 3).map(genreName).join(", "), item.contentRating, (item.people ?? []).find((person) => person.role === "channel")?.name);
   const upload = item.upload;
   const notices = item.metadata?.attributions ?? [];
   return h("div", { class: "details" },

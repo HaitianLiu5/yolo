@@ -123,12 +123,52 @@
         }
       }
     },
+    "Action" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "动作"
+          }
+        }
+      }
+    },
+    "Action & Adventure" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "动作冒险"
+          }
+        }
+      }
+    },
+    "Actor" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "演员"
+          }
+        }
+      }
+    },
     "Adding it to the queue…" : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在加入播放队列…"
+          }
+        }
+      }
+    },
+    "Adventure" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "冒险"
           }
         }
       }
@@ -163,12 +203,42 @@
         }
       }
     },
+    "Animation" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "动画"
+          }
+        }
+      }
+    },
+    "Anime" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "动漫"
+          }
+        }
+      }
+    },
     "Area" : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "显示区域"
+          }
+        }
+      }
+    },
+    "Artist" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "艺人"
           }
         }
       }
@@ -199,6 +269,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在提问…"
+          }
+        }
+      }
+    },
+    "Audience" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "观众"
           }
         }
       }
@@ -259,6 +339,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "最佳画质"
+          }
+        }
+      }
+    },
+    "Biography" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "传记"
           }
         }
       }
@@ -389,6 +479,16 @@
         }
       }
     },
+    "Channel" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "频道"
+          }
+        }
+      }
+    },
     "Checking %@…" : {
       "localizations" : {
         "zh-Hans" : {
@@ -419,6 +519,16 @@
         }
       }
     },
+    "Children" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "儿童"
+          }
+        }
+      }
+    },
     "Choose another server" : {
       "localizations" : {
         "zh-Hans" : {
@@ -435,6 +545,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "关闭"
+          }
+        }
+      }
+    },
+    "Comedy" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "喜剧"
           }
         }
       }
@@ -485,6 +605,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "对话"
+          }
+        }
+      }
+    },
+    "Creator" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主创"
+          }
+        }
+      }
+    },
+    "Crime" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "犯罪"
+          }
+        }
+      }
+    },
+    "Critics" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "影评人"
           }
         }
       }
@@ -559,6 +709,26 @@
         }
       }
     },
+    "Director" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "导演"
+          }
+        }
+      }
+    },
+    "Documentary" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "纪录片"
+          }
+        }
+      }
+    },
     "Done" : {
       "localizations" : {
         "zh-Hans" : {
@@ -609,12 +779,42 @@
         }
       }
     },
+    "Drama" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "剧情"
+          }
+        }
+      }
+    },
     "E%lld" : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "第 %lld 集"
+          }
+        }
+      }
+    },
+    "Family" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "家庭"
+          }
+        }
+      }
+    },
+    "Fantasy" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "奇幻"
           }
         }
       }
@@ -659,6 +859,16 @@
         }
       }
     },
+    "Food" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "美食"
+          }
+        }
+      }
+    },
     "Forget this server" : {
       "localizations" : {
         "zh-Hans" : {
@@ -699,6 +909,26 @@
         }
       }
     },
+    "Game Show" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "游戏节目"
+          }
+        }
+      }
+    },
+    "Guest star" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "客串"
+          }
+        }
+      }
+    },
     "Hide danmaku" : {
       "localizations" : {
         "zh-Hans" : {
@@ -715,6 +945,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "最高"
+          }
+        }
+      }
+    },
+    "Historical" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "历史"
           }
         }
       }
@@ -745,6 +985,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "家庭网络"
+          }
+        }
+      }
+    },
+    "Horror" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "恐怖"
+          }
+        }
+      }
+    },
+    "Kids" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "儿童"
           }
         }
       }
@@ -829,12 +1089,42 @@
         }
       }
     },
+    "Martial Arts" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "武术"
+          }
+        }
+      }
+    },
     "Media path" : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "媒体线路"
+          }
+        }
+      }
+    },
+    "Medical" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "医疗"
+          }
+        }
+      }
+    },
+    "Mini-Series" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "迷你剧"
           }
         }
       }
@@ -879,6 +1169,46 @@
         }
       }
     },
+    "Music" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "音乐"
+          }
+        }
+      }
+    },
+    "Musical" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "歌舞"
+          }
+        }
+      }
+    },
+    "Mystery" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "悬疑"
+          }
+        }
+      }
+    },
+    "Nature" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自然"
+          }
+        }
+      }
+    },
     "New" : {
       "localizations" : {
         "zh-Hans" : {
@@ -895,6 +1225,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "为你准备"
+          }
+        }
+      }
+    },
+    "News" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新闻"
           }
         }
       }
@@ -1205,6 +1545,16 @@
         }
       }
     },
+    "Producer" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "制片人"
+          }
+        }
+      }
+    },
     "Quality" : {
       "localizations" : {
         "zh-Hans" : {
@@ -1265,6 +1615,16 @@
         }
       }
     },
+    "Reality" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "真人秀"
+          }
+        }
+      }
+    },
     "Realtime" : {
       "localizations" : {
         "zh-Hans" : {
@@ -1281,6 +1641,86 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "中转"
+          }
+        }
+      }
+    },
+    "Romance" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "爱情"
+          }
+        }
+      }
+    },
+    "Sci-Fi & Fantasy" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "科幻奇幻"
+          }
+        }
+      }
+    },
+    "Science Fiction" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "科幻"
+          }
+        }
+      }
+    },
+    "Short" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "短片"
+          }
+        }
+      }
+    },
+    "Soap" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "肥皂剧"
+          }
+        }
+      }
+    },
+    "Sport" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "体育"
+          }
+        }
+      }
+    },
+    "Supernatural" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "超自然"
+          }
+        }
+      }
+    },
+    "Suspense" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "悬疑"
           }
         }
       }
@@ -1665,6 +2105,16 @@
         }
       }
     },
+    "Talk Show" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "脱口秀"
+          }
+        }
+      }
+    },
     "Text Size" : {
       "localizations" : {
         "zh-Hans" : {
@@ -1745,6 +2195,16 @@
         }
       }
     },
+    "Thriller" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "惊悚"
+          }
+        }
+      }
+    },
     "Timeline" : {
       "localizations" : {
         "zh-Hans" : {
@@ -1795,12 +2255,32 @@
         }
       }
     },
+    "Travel" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "旅行"
+          }
+        }
+      }
+    },
     "Try Again" : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "重试"
+          }
+        }
+      }
+    },
+    "TV Movie" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "电视电影"
           }
         }
       }
@@ -1935,6 +2415,36 @@
         }
       }
     },
+    "War" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "战争"
+          }
+        }
+      }
+    },
+    "War & Politics" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "战争政治"
+          }
+        }
+      }
+    },
+    "Western" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "西部"
+          }
+        }
+      }
+    },
     "What do you want to watch?" : {
       "localizations" : {
         "zh-Hans" : {
@@ -1961,6 +2471,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在处理…"
+          }
+        }
+      }
+    },
+    "Writer" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "编剧"
           }
         }
       }
@@ -2011,6 +2531,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "无法跳转到该位置"
+          }
+        }
+      }
+    },
+    "You" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你"
           }
         }
       }

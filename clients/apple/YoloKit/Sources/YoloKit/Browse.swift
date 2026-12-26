@@ -287,9 +287,11 @@ public enum Artwork {
 public struct ItemDetails: Sendable, Equatable {
   public struct Person: Sendable, Equatable, Hashable {
     public let name: String
-    /// `cast`, `director`, `writer`, or `producer`.
+    /// `cast`, `director`, `writer`, `producer`, `creator`, or `guest`.
     public let role: String
     public let character: String?
+    /// Loaded as any picture is, through `Artwork`.
+    public let photo: String?
   }
 
   /// For an episode, its show and where it sits in it.
@@ -307,10 +309,26 @@ public struct ItemDetails: Sendable, Equatable {
     public let source: String?
   }
 
+  /// The notice a database's terms ask for where its data shows.
+  public struct Attribution: Sendable, Equatable, Hashable {
+    public let text: String
+    public let url: URL?
+  }
+
+  /// A track's name and language, either of which may be empty.
+  public struct Track: Sendable, Equatable, Hashable {
+    public let name: String?
+    public let language: String?
+  }
+
   public let title: String?
   public let description: String?
   public let genres: [String]
+  /// Its cast and crew, without the channel that published it.
   public let people: [Person]
+  /// Who published a web video, matched to a work or not.
+  public let channel: String?
+  public let attributions: [Attribution]
   public let ratings: [Rating]
   public let contentRating: String?
   public let studio: String?
@@ -321,16 +339,22 @@ public struct ItemDetails: Sendable, Equatable {
   /// Where it resumes, and whether it was watched to its end.
   public let position: Double?
   public let watched: Bool
-  /// Its audio and subtitle tracks by name, else language.
-  public let audio: [String]
-  public let subtitles: [String]
+  public let audio: [Track]
+  public let subtitles: [Track]
 
   public init(json: JSONValue) {
     title = json["title"]?.string
     description = json["description"]?.string
     genres = (json["genres"]?.array ?? []).compactMap(\.string)
-    people = (json["people"]?.array ?? []).compactMap { person in
-      person["name"]?.string.map { Person(name: $0, role: person["role"]?.string ?? "cast", character: person["character"]?.string) }
+    let everyone = (json["people"]?.array ?? []).compactMap { person in
+      person["name"]?.string.map {
+        Person(name: $0, role: person["role"]?.string ?? "cast", character: person["character"]?.string, photo: person["photo"]?.string)
+      }
+    }
+    people = everyone.filter { $0.role != "channel" }
+    channel = everyone.first { $0.role == "channel" }?.name ?? json["upload"]?["channel"]?.string
+    attributions = (json["metadata"]?["attributions"]?.array ?? []).compactMap { notice in
+      notice["text"]?.string.map { Attribution(text: $0, url: notice["url"]?.string.flatMap(URL.init(string:))) }
     }
     ratings = (json["ratings"]?.array ?? []).compactMap { rating in
       rating["value"]?.number.map { Rating(value: $0, max: rating["max"]?.number ?? 10, source: rating["source"]?.string) }
@@ -346,11 +370,9 @@ public struct ItemDetails: Sendable, Equatable {
     duration = json["duration"]?.number
     position = json["progress"]?["position"]?.number
     watched = json["progress"]?["watched"]?.bool ?? false
-    let label = { (track: JSONValue) -> String? in
-      [track["name"]?.string, track["language"]?.string].compactMap { $0 }.first { !$0.isEmpty }
-    }
-    audio = (json["tracks"]?["audio"]?.array ?? []).compactMap(label)
-    subtitles = (json["tracks"]?["subtitles"]?.array ?? []).compactMap(label)
+    let track = { (track: JSONValue) in Track(name: track["name"]?.string, language: track["language"]?.string) }
+    audio = (json["tracks"]?["audio"]?.array ?? []).map(track)
+    subtitles = (json["tracks"]?["subtitles"]?.array ?? []).map(track)
   }
 }
 

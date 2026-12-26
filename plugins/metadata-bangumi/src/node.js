@@ -21,6 +21,13 @@ const MAX_PEOPLE = 12;
 const CHINESE_NUMERALS = ["", "一", "二", "三", "四", "五", "六", "七", "八", "九", "十"];
 const ATTRIBUTION_TEXT = "Anime and show data from Bangumi (bgm.tv).";
 
+// Bangumi's tags are whatever its users type: years, studios, directors,
+// countries. These are the ones that name a genre.
+const GENRES = new Set([
+  "喜剧", "搞笑", "剧情", "恋爱", "爱情", "科幻", "奇幻", "魔法", "异世界", "悬疑", "推理", "冒险", "动作", "战斗", "热血", "机战", "日常", "校园",
+  "治愈", "百合", "耽美", "恐怖", "惊悚", "犯罪", "历史", "战争", "音乐", "运动", "美食", "家庭", "武侠", "古装", "真人秀", "纪录片",
+]);
+
 // The season a subject's name says, such as 第二季 or Season 2; 1 without one.
 export function subjectSeason(names) {
   for (const name of names.filter(Boolean)) {
@@ -101,7 +108,7 @@ export function createBangumiMetadata({ fetch, cacheDir = null, language: prefer
     }));
     const title = entry.name_cn || entry.name;
     const about = {
-      genres: (entry.tags ?? []).slice(0, 5).map((tag) => tag.name),
+      genres: (entry.tags ?? []).map((tag) => tag.name).filter((name) => GENRES.has(name)).slice(0, 5),
       ratings: entry.rating?.score ? [{ value: entry.rating.score, max: 10, source: "audience" }] : [],
       poster: entry.images?.common ?? entry.images?.large ?? null,
       people,

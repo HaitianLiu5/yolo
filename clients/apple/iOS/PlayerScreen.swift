@@ -656,7 +656,7 @@ private struct SettingsMenu: View {
       if tracks.audio.count > 1 {
         Menu {
           Picker("Audio", selection: Binding(get: { tracks.currentAudio ?? "" }, set: { model.chooseAudio($0) })) {
-            ForEach(tracks.audio, id: \.id) { track in Text(track.label ?? t("Unknown")).tag(track.id) }
+            ForEach(tracks.audio, id: \.id) { track in Text(trackName(track.name, language: track.language)).tag(track.id) }
           }
         } label: {
           Label(tracks.audio.first { $0.id == tracks.currentAudio }?.label ?? t("Audio"), systemImage: "music.note")

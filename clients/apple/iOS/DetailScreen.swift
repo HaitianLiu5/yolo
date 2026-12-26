@@ -32,7 +32,7 @@ struct DetailScreen: View {
         VStack(spacing: 6) {
           facts
           if let genres = details?.genres, !genres.isEmpty {
-            Text(genres.joined(separator: ", ")).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            Text(genres.map(genreName).joined(separator: ", ")).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
           } else if waiting && described {
             Skeleton { SkeletonLine(font: .subheadline) }.frame(width: 160)
           }
@@ -61,7 +61,7 @@ struct DetailScreen: View {
             HStack(spacing: 20) {
               ForEach(ratings, id: \.self) { rating in
                 Label {
-                  Text(rating.value.formatted(.number.precision(.fractionLength(0...1))) + (rating.source.map { " \($0)" } ?? ""))
+                  Text(rating.value.formatted(.number.precision(.fractionLength(0...1))) + (rating.source.map { " \(ratingSource($0))" } ?? ""))
                 } icon: {
                   Image(systemName: rating.source == "you" ? "person.fill" : "star.fill").foregroundStyle(.yellow)
                 }
@@ -75,6 +75,12 @@ struct DetailScreen: View {
             PeopleSkeleton()
           }
           information
+          ForEach(details?.attributions ?? [], id: \.self) { notice in
+            Group {
+              if let url = notice.url { Link(notice.text, destination: url) } else { Text(notice.text) }
+            }
+            .font(.caption2).foregroundStyle(.secondary).multilineTextAlignment(.leading)
+          }
           if let error {
             Text(error).font(.footnote).foregroundStyle(.secondary)
           }
@@ -168,13 +174,14 @@ struct DetailScreen: View {
     .foregroundStyle(.secondary)
   }
 
-  /// What the source says about it beyond the story: studio, release date,
-  /// and its audio and subtitles.
+  /// What the source says about it beyond the story: who published it, its
+  /// studio, and its audio and subtitles.
   @ViewBuilder private var information: some View {
     let rows = [
+      (t("Channel"), details?.channel),
       (t("Studio"), details?.studio),
-      (t("Audio"), details.flatMap { $0.audio.isEmpty ? nil : $0.audio.joined(separator: ", ") }),
-      (t("Subtitles"), details.flatMap { $0.subtitles.isEmpty ? nil : $0.subtitles.joined(separator: ", ") }),
+      (t("Audio"), details.flatMap { $0.audio.isEmpty ? nil : $0.audio.map { trackName($0.name, language: $0.language) }.joined(separator: ", ") }),
+      (t("Subtitles"), details.flatMap { $0.subtitles.isEmpty ? nil : $0.subtitles.map { trackName($0.name, language: $0.language) }.joined(separator: ", ") }),
     ].compactMap { label, value in value.map { (label, $0) } }
     if !rows.isEmpty {
       VStack(alignment: .leading, spacing: 10) {
@@ -458,9 +465,7 @@ struct PeopleRow: View {
         LazyHStack(alignment: .top, spacing: 14) {
           ForEach(Array(people.enumerated()), id: \.offset) { _, person in
             VStack(spacing: 6) {
-              Circle().fill(.white.opacity(0.1))
-                .frame(width: 64, height: 64)
-                .overlay { Text(Self.initials(person.name)).font(.headline).foregroundStyle(.secondary) }
+              PersonFace(person: person)
               Text(person.name).font(.caption).lineLimit(2).multilineTextAlignment(.center)
               Text(Self.part(person))
                 .font(.caption2).foregroundStyle(.secondary).lineLimit(2).multilineTextAlignment(.center)
@@ -477,12 +482,35 @@ struct PeopleRow: View {
   /// A cast member's character, unless it is their own name (someone who
   /// plays themself); crew by their job.
   static func part(_ person: ItemDetails.Person) -> String {
-    guard person.role == "cast" else { return person.role.capitalized }
+    if person.role != "cast", person.character == nil { return roleName(person.role) }
     guard let character = person.character, character != person.name else { return "" }
     return character
   }
+}
 
-  static func initials(_ name: String) -> String {
-    name.split(separator: " ").prefix(2).compactMap(\.first).map(String.init).joined()
+/// Someone's photo in a circle, or their initials until it comes and when
+/// there is none.
+struct PersonFace: View {
+  @Environment(AppModel.self) private var model
+  let person: ItemDetails.Person
+  @State private var image: UIImage?
+
+  var body: some View {
+    Circle().fill(.white.opacity(0.1))
+      .overlay {
+        if let image {
+          // A portrait's face is near its top.
+          Color.clear.overlay(alignment: .top) { Image(uiImage: image).resizable().scaledToFill() }
+        } else {
+          Text(initials).font(.headline).foregroundStyle(.secondary)
+        }
+      }
+      .frame(width: 64, height: 64)
+      .clipShape(Circle())
+      .task(id: person.photo) { image = await model.artwork?.image(for: person.photo, landscape: false) }
+  }
+
+  private var initials: String {
+    person.name.split(separator: " ").prefix(2).compactMap(\.first).map(String.init).joined()
   }
 }

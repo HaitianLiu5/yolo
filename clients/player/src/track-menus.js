@@ -104,7 +104,7 @@ function updateRenditionUI(renditions) {
   btnAudio.classList.remove("hidden");
   showAudioName(renditions.find((rendition) => rendition.active));
   audioList.replaceChildren(...renditions.map((rendition) => choice({
-    label: h("span", {}, rendition.name || rendition.language || t("Unknown")),
+    label: h("span", {}, rendition.name || nativeLanguageName(rendition.language) || rendition.language || t("Unknown")),
     chosen: Boolean(rendition.active),
     onChoose: () => {
       closeMenus();
@@ -140,7 +140,7 @@ export function updateAudioUI() {
   const active = state.tracks.selected?.audio ?? tracks.find((track) => track.default)?.id ?? null;
   showAudioName(tracks.find((track) => String(active) === String(track.id)));
   audioList.replaceChildren(...tracks.map((track) => choice({
-    label: h("span", {}, track.name || track.language || t("Unknown")),
+    label: h("span", {}, track.name || nativeLanguageName(track.language) || track.language || t("Unknown")),
     detail: track.detail,
     chosen: String(active) === String(track.id),
     onChoose: () => {
