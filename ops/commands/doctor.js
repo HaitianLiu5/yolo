@@ -219,6 +219,11 @@ export async function doctor({ p, offline = false, origin: originOverride = null
           const off = lan.enabled === false ? " on this node (LAN_PORT=0)" : lan.error ? `: ${lan.error}` : " until the Worker names it (npm run yolo -- provision media-dns)";
           add("node", "node.lan", lan.error ? "warn" : "info", lan.listening ? `LAN direct play on ${lan.origin}` : `LAN direct play is off${off}`, lan.error ? "See the owner setup in the LAN direct play note" : null);
         }
+        // Tailscale (Agent Note 2026-12-26-tailnet-direct-play), where it runs here.
+        if (json.tailnet?.address) {
+          const { listening, origin: tailnetOrigin, error } = json.tailnet;
+          add("node", "node.tailnet", error ? "warn" : "info", listening ? `Tailnet direct play on ${tailnetOrigin}` : `Tailnet direct play is off${error ? `: ${error}` : " until the Worker names it, within 5 minutes of its cron run"}`, error ? "See the tailnet direct play note" : null);
+        }
         // Remote direct play (Agent Note 2026-10-13-media-off-the-worker).
         if (json.wan) {
           const wan = json.wan;

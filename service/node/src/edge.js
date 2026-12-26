@@ -13,9 +13,10 @@ import { silentLogger } from "./log.js";
 // The node's media listeners (Agent Note 2026-10-13-media-off-the-worker):
 // HTTPS under a name in the owner's zone that the control plane points at
 // the listener's address, with a certificate the control plane obtains by
-// ACME DNS-01 for the node's own key. Two use this module: `lan` (lan.js),
-// on the private address for devices at home, and `wan` (wan.js), on the
-// address the router forwards from the internet. Without a domain the
+// ACME DNS-01 for the node's own key. Three use this module: `lan` (lan.js),
+// on the private address for devices at home, `tailnet` (tailnet.js), on the
+// Tailscale address for the owner's devices there, and `wan` (wan.js), on
+// the address the router forwards from the internet. Without a domain the
 // remote listener's identity is the home's public address itself, with a
 // certificate for that address that the node obtains (wan.js).
 //
@@ -90,7 +91,7 @@ function edgeHeaders(response, allowOrigin, { byAddress = false, requestOrigin =
 /**
  * One listener's HTTP app.
  * @param {object} options
- * @param {"lan"|"wan"} options.path
+ * @param {"lan"|"tailnet"|"wan"} options.path
  * @param {() => { name: string|null, hosts: string[], allowOrigin: string|null }} options.config
  * @param {(address: string) => YoloError | null} [options.refusePeer]  why a peer may not use the listener
  * @param {(answer: { peer, method, media, status, ms, bytes }) => void} [options.onAnswer]  after each answer
@@ -146,7 +147,7 @@ export function createEdgeApp({ path, config, media, refusePeer = () => null, on
 /**
  * A media listener's name, key, certificate, and servers.
  * @param {object} options
- * @param {"lan"|"wan"} options.path
+ * @param {"lan"|"tailnet"|"wan"} options.path
  * @param {string} options.dir  key.pem, chain.pem, and state.json
  * @param {number} options.port  0 turns the listener off
  * @param {() => string[]} options.addresses  where to listen now

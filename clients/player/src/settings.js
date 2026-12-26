@@ -6,6 +6,7 @@ import { chooseLanguage, chosenLanguage, LANGUAGES, learnAccountLanguage, t } fr
 import { addPasskey, owner, passkeysSupported, signInWithPasskey } from "./owner.js";
 import { agentStatus, chooseAgent, chosenAgent, loadAgentStatus, onAgentStatus, signedOutText } from "./agent-choice.js";
 import { showGuide } from "./home-setup.js";
+import { DIRECT_PATHS } from "./media-paths.js";
 import { createPluginsSettings } from "./plugins-settings.js";
 import { state } from "./state.js";
 import { trackScrollEdges } from "./scroll-edges.js";
@@ -66,9 +67,9 @@ function lanOutcomeText(last, host) {
 }
 
 // The media paths (Agent Note 2026-10-13-media-off-the-worker), in the owner's words.
-const PATH_LABELS = Object.freeze({ lan: t("Home network"), wan: t("Remote direct play"), relay: t("Relay") });
+const PATH_LABELS = Object.freeze({ lan: t("Home network"), tailnet: t("Tailscale"), wan: t("Remote direct play"), relay: t("Relay") });
 // The path a device played by last, after its other details.
-const PATH_VIA = Object.freeze({ lan: t("via home network"), wan: t("via remote direct play"), relay: t("via relay") });
+const PATH_VIA = Object.freeze({ lan: t("via home network"), tailnet: t("via Tailscale"), wan: t("via remote direct play"), relay: t("via relay") });
 const REMOTE_OUTCOMES = Object.freeze({
   timeout: t("no answer: the router does not forward the port, or this network blocks it"), failed: t("the connection failed"), certificate: t("its certificate is not valid"), off: t("off"),
 });
@@ -344,7 +345,7 @@ export function createSettings({ dialog, mode, displayScale, paths = null, danma
   function pathRow() {
     const status = paths.status();
     const remote = status.probes.wan;
-    const why = status.network === "lan" || status.network === "wan" ? [] : [
+    const why = DIRECT_PATHS.includes(status.network) ? [] : [
       !status.remoteOrigin ? t("Remote direct play is not on")
         : remote?.outcome !== "ok" ? t("Remote direct play: {outcome}", { outcome: remote ? REMOTE_OUTCOMES[remote.outcome] ?? remote.outcome : t("not checked yet") }) : null,
       status.home && status.hairpin === "failed" ? NO_HAIRPIN : null,

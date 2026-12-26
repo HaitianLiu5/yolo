@@ -16,6 +16,7 @@ import { createDanmakuSettings } from "./danmaku-settings.js";
 import { t } from "./i18n.js";
 import { navigate } from "./router.js";
 import { MediabunnyPlayer } from "./engine/mediabunny-player.js";
+import { DIRECT_PATHS } from "./media-paths.js";
 import { NativeVideoPlayer } from "./engine/native-video-player.js";
 import { attachPictureControls, detachPictureControls, exitPictureModes } from "./picture-controls.js";
 import { advanceAfterEnd, endedMessage, paintUpNext } from "./up-next.js";
@@ -499,9 +500,9 @@ export function noteStreamSelected({ reason = null, stream = {}, source = null, 
     reason,
     engine: engineChoice().engine,
     plugin: source?.plugin || null,
-    // Which path the stream came by: "lan" or "wan" from that listener on
-    // the node (mediaHost), or "relay" through Yolo's /m/* passthrough.
-    network: (stream.network === "lan" || stream.network === "wan") && mediaHost ? stream.network : "relay",
+    // Which path the stream came by: "lan", "tailnet", or "wan" from that
+    // listener on the node (mediaHost), or "relay" through Yolo's /m/* passthrough.
+    network: DIRECT_PATHS.includes(stream.network) && mediaHost ? stream.network : "relay",
     mediaHost,
     original: profile.original === true,
     deliveryType: stream.delivery?.type || null,
@@ -1118,7 +1119,7 @@ export async function play(url, title, meta = {}) {
     state.sessionId = meta.sessionId || null;
     state.source = meta.source || null;
     state.tracks = meta.tracks || NO_TRACKS;
-    const direct = (meta.network === "lan" || meta.network === "wan") && meta.origin;
+    const direct = DIRECT_PATHS.includes(meta.network) && meta.origin;
     state.mediaOrigin = mediaOriginOf(direct ? meta.origin : null);
     state.streamNetwork = direct ? meta.network : "relay";
     danmaku.load({

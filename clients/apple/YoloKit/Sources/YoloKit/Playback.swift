@@ -105,7 +105,7 @@ extension StreamDescriptor {
   /// A media path's URL (`comments`, a subtitle): against the stream's
   /// origin on the LAN or remote path, else the server's.
   public func resolve(_ path: String, server: ServerAddress) -> URL? {
-    let base = (network == "lan" || network == "wan") ? origin : nil
+    let base = network != "relay" ? origin : nil
     return URL(string: path, relativeTo: URL(string: (base ?? origin ?? server.origin) + "/"))?.absoluteURL
   }
 }
