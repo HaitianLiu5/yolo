@@ -2,6 +2,27 @@
 
 Each release of Yolo has one section here, newest first. The prose says what changed for an owner; the `yolo-upgrade` block is what `npm run yolo -- upgrade` reads before it asks the owner for approval: the internal protocol, the D1 migrations the release adds, new Worker secrets and node settings, new Cloudflare resources, whether the node restarts, whether a rollback needs the database restored, and the actions only a person can take. The format and the release procedure are in [versions and releases](.agents/notes/implemented/process/2026-10-13-versions-and-releases.md).
 
+## v0.18.4 (2026-12-26)
+
+Works Yolo looked up before v0.18.3 gain their cast photos the next time their details open, not within a week.
+
+- **Kept lookups have a format.** A release that needs more from a database looks a work up again when it is next asked for, and shows what it had until then, or while the database is away. A matched video also keeps its work's title when its lookup lapses.
+- **The Apple apps name quality by its picture**, and hide an empty Up Next.
+- **Upgrade order** is the usual one. There is no migration, and the protocols are unchanged. **Rollback** is the code alone.
+
+```yolo-upgrade
+{
+  "protocol": 1,
+  "migrations": [],
+  "secrets": [],
+  "settings": [],
+  "resources": [],
+  "node": "restart",
+  "rollback": "code",
+  "human": []
+}
+```
+
 ## v0.18.3 (2026-12-26)
 
 The details page says who is in it, with their photos, in the screen's own language.

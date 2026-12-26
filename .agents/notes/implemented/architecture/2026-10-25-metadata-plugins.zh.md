@@ -118,7 +118,7 @@ B 站的分 P 是不同的条目（`?p=8` 是条目 id 的一部分），所以�
 |---|---|---|
 | 一个条目的识别结果：模型给出的身份，以及被采用的候选或未决的候选，按 source key 存放，并用 Subject 的哈希核对 | 节点，`.media-cache/metadata/` | 匹配到时 30 天；没匹配到时 3 天，这样数据库后来才收录的投稿也能匹配上 |
 | 模型对一个条目的身份判断，包括同组的其他分 P | 节点，`.media-cache/metadata/` | 30 天 |
-| 一个插件对一部作品、一种语言的 `lookup` | 节点，`.media-cache/metadata/` | 7 天 |
+| 一个插件对一部作品、一种语言的 `lookup` | 节点，`.media-cache/metadata/` | 7 天，或到某个版本提高 `LOOKUP_FORMAT` 为止；在后台重新查询期间，播放和列表仍使用旧结果，数据库连不上时详情也使用旧结果 |
 | Wikidata 和 Wikipedia、TVmaze、Bangumi 以及 TMDB 的 API 回答 | 各插件的 `cacheDir` | 30 天 |
 | 远程图片 | 不存储：节点的缩略图抓取把它们放在内存里（[节点内部 API](2026-10-07-node-internal-api.zh.md)） | 它的内存预算 |
 | 用户为一个条目固定或拒绝的匹配 | D1 的 `item_matches`（迁移 `0013`）：`user_id`、`source_key`、`plugin`、`candidate`（JSON）、`created_at`；拒绝时 `plugin` 和 `candidate` 为 null | 直到用户修改 |

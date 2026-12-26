@@ -32,6 +32,11 @@ const DAY = 86_400_000;
 const MATCHED_MS = 30 * DAY;
 const UNMATCHED_MS = 3 * DAY;
 const LOOKUP_MS = 7 * DAY;
+// The shape of what a lookup keeps. Raise it when plugins' lookup() answers
+// gain something a merge needs, so that works looked up before are looked up
+// again when next asked for, not when their entry expires.
+//   2: a person's originalName.
+const LOOKUP_FORMAT = 2;
 // /details waits this long, inside the control plane's 20 seconds, then
 // answers with the source's details while identification goes on.
 const DETAILS_WAIT_MS = 17_000;
@@ -130,7 +135,9 @@ function createCache(dir, now) {
   const memory = new Map();
   const path = (name, key) => join(dir, name, `${hash(key)}.json`);
   return {
-    get(name, key) {
+    // A fresh value: within its lifetime and of `format`. `stale` takes an
+    // expired one, or one of another format, too.
+    get(name, key, { format = 1, stale = false } = {}) {
       const id = `${name}\n${key}`;
       let entry = memory.get(id);
       if (!entry && dir) {
@@ -141,11 +148,11 @@ function createCache(dir, now) {
           entry = null;
         }
       }
-      if (!entry || entry.expires <= now()) return null;
+      if (!entry || (!stale && (entry.expires <= now() || (entry.format ?? 1) !== format))) return null;
       return entry.value;
     },
-    set(name, key, value, ttl) {
-      const entry = { expires: now() + ttl, value };
+    set(name, key, value, ttl, format = 1) {
+      const entry = { expires: now() + ttl, format, value };
       memory.set(`${name}\n${key}`, entry);
       if (memory.size > 5000) memory.delete(memory.keys().next().value);
       if (!dir) return;
@@ -244,14 +251,22 @@ export function createMetadata({
     return { details: normalizeDetails(copy), attribution };
   }
 
+  const lookupKey = (plugin, found) => `${plugin}\n${found.id}\n${found.season ?? ""}\n${found.episode ?? ""}\n${language}`;
+
   async function lookup(plugin, found, itemKey) {
     const entry = registry.get(plugin);
     if (!entry?.impl.lookup) return { details: {}, attribution: null };
-    const key = `${plugin}\n${found.id}\n${found.season ?? ""}\n${found.episode ?? ""}\n${language}`;
-    let raw = cache.get("lookup", key);
+    const key = lookupKey(plugin, found);
+    let raw = cache.get("lookup", key, { format: LOOKUP_FORMAT });
     if (!raw) {
-      raw = (await entry.impl.lookup(found, { language })) ?? {};
-      cache.set("lookup", key, raw, LOOKUP_MS);
+      try {
+        raw = (await entry.impl.lookup(found, { language })) ?? {};
+        cache.set("lookup", key, raw, LOOKUP_MS, LOOKUP_FORMAT);
+      } catch (error) {
+        // What it said before is better than nothing while it is away.
+        raw = cache.get("lookup", key, { stale: true });
+        if (!raw) throw error;
+      }
     }
     return present(plugin, itemKey, raw);
   }
@@ -382,15 +397,21 @@ export function createMetadata({
     return { ...entry, ...(await confirm(subject)) };
   }
 
-  // An item's metadata from its cache entry: { details, from, match } or null.
+  // An item's metadata from its cache entry: { details, from, match } or
+  // null. `cachedOnly` asks no plugin: it takes what the cache has, however
+  // old, with `stale` when some of it should be looked up again.
   async function build(entry, itemKey, { cachedOnly = false } = {}) {
     if (!entry) return null;
     if (entry.applied.length) {
       const looked = [];
+      let stale = false;
       for (const found of entry.applied) {
         if (cachedOnly) {
-          const raw = cache.get("lookup", `${found.plugin}\n${found.id}\n${found.season ?? ""}\n${found.episode ?? ""}\n${language}`);
-          if (!raw) return null;
+          const key = lookupKey(found.plugin, found);
+          const fresh = cache.get("lookup", key, { format: LOOKUP_FORMAT });
+          const raw = fresh ?? cache.get("lookup", key, { stale: true });
+          if (!fresh) stale = true;
+          if (!raw) continue;
           looked.push(present(found.plugin, itemKey, raw));
         } else {
           // One database that fails or is slow costs only its own fields.
@@ -401,12 +422,13 @@ export function createMetadata({
           }
         }
       }
-      if (!looked.length) return null;
+      if (!looked.length) return stale ? { details: {}, from: null, match: null, stale } : null;
       const [first] = entry.applied;
       const attributions = looked.map((one) => one.attribution).filter(Boolean);
       return {
         details: byLoadOrder(looked.map((one) => one.details)),
         from: "records",
+        ...(stale ? { stale } : {}),
         match: { plugin: first.plugin, id: first.id, confidence: first.confidence, origin: entry.origin ?? "auto", from: "records", ...(attributions.length ? { attributions } : {}) },
       };
     }
@@ -535,6 +557,7 @@ export function createMetadata({
         return described;
       }
       const metadata = await build(entry, key, { cachedOnly: true });
+      if (metadata?.stale) enqueue(source, ownDetails);
       if (!metadata || metadata.from === null) return described;
       const details = metadata.details;
       const title = described.title && (await sourceKnowsWork(entry, key, ownDetails)) ? null : workTitle(details);
@@ -572,6 +595,7 @@ export function createMetadata({
           return item;
         }
         const metadata = await build(entry, key, { cachedOnly: true }).catch(() => null);
+        if (metadata?.stale) enqueue(source, () => sources.details(source));
         if (!metadata?.from) return item;
         const details = metadata.details;
         const picture = details.still ?? details.backdrop ?? details.poster ?? details.show?.poster ?? null;
