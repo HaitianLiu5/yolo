@@ -2,6 +2,29 @@
 
 Each release of Yolo has one section here, newest first. The prose says what changed for an owner; the `yolo-upgrade` block is what `npm run yolo -- upgrade` reads before it asks the owner for approval: the internal protocol, the D1 migrations the release adds, new Worker secrets and node settings, new Cloudflare resources, whether the node restarts, whether a rollback needs the database restored, and the actions only a person can take. The format and the release procedure are in [versions and releases](.agents/notes/implemented/process/2026-10-13-versions-and-releases.md).
 
+## v0.18.1 (2026-12-26)
+
+Plex starts at 720p over Tailscale and away from home, and rises from there, as v0.18.0 meant it to.
+
+- **Plex plays 720p at 4 Mbps.** With Plex's bitrate left at its default of 4.8 Mbps, the 4 Mbps start and the 720p choice in the quality menu gave 480p, and the quality then never rose while playing.
+- **One Continue Watching row in the Apple apps too**, which names the screen an item plays on. Their player puts quality, speed, audio, and danmaku in one menu, with quality for the first time on the Apple TV, and the iPhone and iPad player's volume slider goes: the volume buttons do that.
+- **Continue Watching starts at what was watched last.** When other screens' items were drawn before the history arrived, the row opened scrolled past the newest ones.
+- **Upgrade order** is the usual one. There is no migration, and the protocols are unchanged. **Rollback** is the code alone.
+- **The release builder can put a tag live** on the maintainer's own instance (`npm run yolo -- builder live on`).
+
+```yolo-upgrade
+{
+  "protocol": 1,
+  "migrations": [],
+  "secrets": [],
+  "settings": [],
+  "resources": [],
+  "node": "restart",
+  "rollback": "code",
+  "human": []
+}
+```
+
 ## v0.18.0 (2026-12-26)
 
 Yolo plays over Tailscale at the quality the connection carries, the web player has one menu with a quality choice, and the Apple apps show skeletons while they wait.

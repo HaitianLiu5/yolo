@@ -85,11 +85,14 @@ const AUDIO_CODECS = Object.freeze({ aac: "mp4a", mp3: "mp3", ac3: "ac-3", eac3:
 const HDR_TRANSFER = /smpte2084|arib-std-b67/i;
 
 // The transcode for this prepare: the highest checked rung within the
-// device's cap, at the configured bitrate for the first.
+// device's cap. The first, 720p, plays at the configured bitrate, or at a cap
+// between 4000 kbps and that: a screen that starts at 4000, or whose owner
+// chose 720p, gets 720p whatever the configured bitrate is.
 function transcodeProfile(videoBitrate, limits = null) {
   const cap = Number(limits?.maxVideoKbps);
   const limit = Number.isFinite(cap) && cap > 0 ? Math.floor(cap) : Infinity;
-  const rungs = CHECKED_RUNGS.map((rung) => ({ ...rung, kbps: Math.min(rung.kbps, videoBitrate) }));
+  const top = Math.min(videoBitrate, Math.max(limit, MIN_VIDEO_BITRATE_KBPS));
+  const rungs = CHECKED_RUNGS.map((rung) => ({ ...rung, kbps: Math.min(rung.kbps, top) }));
   const { kbps, width, height } = rungs.find((rung) => rung.kbps <= limit) ?? rungs.at(-1);
   return { videoBitrate: kbps, width, height, videoResolution: `${width}x${height}` };
 }
