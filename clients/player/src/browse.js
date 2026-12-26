@@ -1088,6 +1088,7 @@ function drawContinue() {
   for (const { entry, session } of items) {
     if (session && entry?.deviceId !== session.deviceId && (session.profile?.id ?? "owner") === mine) readHistoryFor(session);
   }
+  const atStart = historyList.scrollLeft < 2;
   const keys = new Set(items.map((item) => item.key));
   for (const key of continueCards.keys()) if (!keys.has(key)) continueCards.delete(key);
   items.forEach((item, index) => {
@@ -1105,6 +1106,9 @@ function drawContinue() {
   });
   while (historyList.children.length > items.length) historyList.lastElementChild.remove();
   historySection.classList.toggle("hidden", !items.length);
+  // The row's scroll snapping follows the card it was on when newer ones come
+  // before it, which would hide what was watched last.
+  if (atStart) historyList.scrollTo({ left: 0, behavior: "instant" });
   if (items.length) homeEmpty.classList.add("hidden");
   hydrateArtwork(historyList);
   // Another screen's session at the front is the likeliest tap: resolved
