@@ -10,8 +10,9 @@ import { logPlayerEvent } from "./telemetry/player-log.js";
 
 // Every second while a stream plays: the throughput the stream's downloads
 // measured and its buffer go to the quality controller (quality.js), which
-// may ask Yolo for a stream at a lower bitrate, or keep a higher one for
-// the next stream (Agent Note 2026-10-21-smooth-playback-first). The
+// may ask Yolo for a stream at a lower bitrate, or at a much higher one on
+// the <video> engine, or keep a higher one for the next stream
+// (Agent Note 2026-10-11-adaptive-quality). The
 // numbers stay in telemetry (and /diag); the screen only ever shows the
 // spinner. A stall of 8 seconds is diagnosed in the logs.
 
@@ -71,10 +72,11 @@ export function startQualityMonitor(player, meta) {
     if (change || seekStreamPending() || streamRecoveryPending() || recoveryScheduled()) return;
     if (state.playbackIntent !== "playing" && !sample.buffering) return;
     // A new stream ends the system's fullscreen player (iPhone): there only a
-    // stall steps down. A step up makes no new stream.
-    const decision = quality.observe({ ...sample, stallsOnly: Boolean(player.nativeFullscreen) });
+    // stall steps down, and a step up makes no new stream. The canvas
+    // engine's long buffer is never thrown away for a sharper picture.
+    const decision = quality.observe({ ...sample, stallsOnly: Boolean(player.nativeFullscreen), eager: engineStats?.engine === "native" });
     if (decision?.rebuild) {
-      change = stepDown(player, decision, sample).finally(() => {
+      change = replaceStream(player, decision, sample).finally(() => {
         change = null;
       });
     } else if (decision) {
@@ -112,8 +114,8 @@ function diagnose(meta, stats, sample) {
   });
 }
 
-// A step up never replaces the stream that plays, which would throw its
-// buffer away: the rate becomes where this screen's next stream on this
+// A step up that waits leaves the stream that plays and its buffer: the
+// rate becomes where this screen's next stream on this
 // path starts, as a step down's does once it has worked. The next report's
 // `health.rate` tells Yolo, which keeps it for the screen and path.
 function keepRate(decision, sample) {
@@ -126,10 +128,10 @@ function keepRate(decision, sample) {
   });
 }
 
-// A stream of the same item at a lower bitrate, from where playback is
+// A stream of the same item at another bitrate, from where playback is
 // now. The current stream keeps playing until the new one arrives (a
 // `load` with reason "quality", main.js).
-async function stepDown(player, decision, sample) {
+async function replaceStream(player, decision, sample) {
   const playing = state.sessionId;
   const source = state.source;
   notePlaybackDiagnostics({}, { event: { type: "quality_change_requested", ...decision }, now: true });
@@ -159,5 +161,36 @@ async function stepDown(player, decision, sample) {
   } catch (error) {
     quality.abandon();
     logPlayerEvent("quality_change_failed", { error: error?.message || String(error), code: error?.code || null });
+  }
+}
+
+// The owner chose a quality in the player's menu: a stream of the item at it,
+// from where playback is, and Yolo starts this screen's next streams on the
+// path there. Auto asks for nothing. A refusal leaves the choice as it was.
+export async function chooseQuality(cap) {
+  await change;
+  const before = quality.chosen;
+  quality.choose(cap);
+  const player = state.player;
+  const playing = state.sessionId;
+  logPlayerEvent("quality_chosen", { maxVideoKbps: cap ?? null, auto: cap === undefined });
+  if (cap === undefined || !player || !state.source || !playing) return;
+  const asked = requestStream(() => {
+    if (state.sessionId !== playing || state.player !== player) return null;
+    return buildFreshPlaybackSessionRequest({ meta: { source: state.source, sessionId: replacedStream() } }, fromPlayer.position(player), {
+      autoplay: state.playbackIntent === "playing",
+      reason: "quality",
+      maxVideoKbps: cap,
+      keepRate: true,
+    })?.body ?? null;
+  }, { label: "Quality", reason: "quality" });
+  change = asked.catch(() => {}).finally(() => {
+    change = null;
+  });
+  try {
+    await asked;
+  } catch (error) {
+    quality.choose(before);
+    throw error;
   }
 }

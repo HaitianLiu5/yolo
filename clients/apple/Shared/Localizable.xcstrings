@@ -1345,6 +1345,16 @@
         }
       }
     },
+    "Tailscale" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailscale"
+          }
+        }
+      }
+    },
     "Remote direct play" : {
       "localizations" : {
         "zh-Hans" : {
@@ -2041,6 +2051,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "年份"
+          }
+        }
+      }
+    },
+    "Yolo could not skip there": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法跳转到该位置"
           }
         }
       }

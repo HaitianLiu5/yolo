@@ -141,7 +141,7 @@ B 站的分 P 是不同的条目（`?p=8` 是条目 id 的一部分），所以�
 - **MCP `get_item`** 返回合并后的详情：上面的字段、带 `photo` 的人物，以及 `metadata: { plugin, id, confidence, origin: "auto" | "owner", from: "records" | "model", candidates?, attributions? }`，其中 `candidates` 列出未决的匹配，`attributions` 列出每个记录被采用的插件的声明，形如 `{ text, url? }`，最多 5 条，不重复。它的描述告诉智能体：`metadata.candidates` 不止一个时去问用户，再用 `match_item` 定下来。
 - **`GET /v1/library/items/:id`** 返回和 `get_item` 相同的对象，需要 `read` 权限，让屏幕能显示简介、演员表和背景图。`:id` 是任意 source key，网络视频的也可以。播放器的详情页（[`clients/player/src/details.js`](../../../../clients/player/src/details.js)）从播放器的信息按钮打开，显示图片、标题、一行元信息、简介和剧的简介、带照片的演员表、它播放的那份投稿（"This copy"）及其上传者，以及 `attributions` 里的每一条声明。
 - **媒体库列表**（`/internal/v1/library/:id/items`、`/library/items/:id/children` 和 `/library/search`）把匹配上的条目显示成它的作品：类型不是作品的条目（`video`，比如文件夹里的文件）在节点缓存里有匹配时，用作品的显示标题、`kind`、`series` 和 `poster`，并用作品的图片作为 `thumbnail`（这一集的剧照，否则用背景图或海报），替换片源自己的图，比如文件的一帧截图；没匹配上的条目保留自己的图。还没识别的条目按片源给的样子列出并排进队列，从不等待，所以媒体库的网格会随着队列的处理逐渐补全。片源自己知道作品的条目，比如 Plex 的，按原样列出，也不会为了列表去识别。
-- **`/internal/v1/metadata`** 在节点缓存里有匹配时，加上作品的显示标题、`series`（`{ title, season, episode }`）和 `poster`。控制面用这个标题给队列和播放列表里的条目命名。缓存里有匹配时，`/internal/v1/prepare` 打开的视频流也用同一个显示标题，所以播放状态和历史显示作品的名字；`series` 和 `poster` 还没有传到控制面，视频流的其他字段保持原来的形状。
+- **`/internal/v1/metadata`** 在节点缓存里有匹配时，加上作品的显示标题、`series`（`{ title, season, episode }`）和 `poster`。控制面用这个标题给队列和播放列表里的条目命名。缓存里有匹配时，`/internal/v1/prepare` 打开的视频流也用同一个显示标题，所以播放状态和历史显示作品的名字。片源自己知道作品的条目，比如 Plex 的，在这两处都保留片源的标题，所以历史和队列里的名字与媒体库里一致；`series` 和 `poster` 还没有传到控制面，视频流的其他字段保持原来的形状。
 
 每项改动都是增量的：一个新路由、一些新的可选字段，以及 `title` 里更好的字符串。忽略未知字段的客户端，比如播放器的 JavaScript 和 YoloKit 的 `Decodable` 类型，继续可用，所以 `CLIENT_PROTOCOL` 和 `NODE_PROTOCOL` 都不需要提高（[客户端协议](2026-10-19-client-protocol.zh.md)）。这个版本的控制面连着旧节点时，拿到的是没有元数据的详情；旧控制面会忽略节点的新字段。
 

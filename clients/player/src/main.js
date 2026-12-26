@@ -4,13 +4,13 @@ import { state } from "./state.js";
 import { nextAvailable, previousAvailable, share, sourceKeyOf, subscribe, upNextFor } from "./store.js";
 import { createDetails } from "./details.js";
 import { initRouter, parseRoute, navigate } from "./router.js";
-import { initControls, noteInputMode, showControls, showPlaybackNotice, updatePlayButton, updateTransport, updateVolumeButton } from "./controls.js";
+import { closeMenus, initControls, noteInputMode, showControls, showPlaybackNotice, updatePlayButton, updateTransport, updateVolumeButton } from "./controls.js";
 import { tvName } from "./device-fingerprint.js";
 import { initTvRemote } from "./tv-remote.js";
 import {
   applyTracks, leavePlayback, play, stop, togglePlayPause, initMediaSession, updateMediaSession,
   reportProgress, setPlayerCallbacks, setRealtime, getPlaybackPosition, noteStreamSelected, setPlaybackEngine, setMediaPaths,
-  danmaku, danmakuSettings, setHoldSpeed, setPlaybackSpeed, keptView, noteHubState, reopenKept, streamLoadingFor,
+  danmaku, danmakuSettings, openingPlayerMenu, setHoldSpeed, setPlaybackSpeed, keptView, noteHubState, reopenKept, streamLoadingFor,
   remindKept, beginStarting,
 } from "./player.js";
 import { finishedHere, finishedOnScreen, forgetFinished, forgetPausedHere, noteLeft, pausedHereFor, streamLeftFor } from "./unheard.js";
@@ -87,6 +87,7 @@ initControls({
   onSetSpeed: setPlaybackSpeed,
   // A car's screen is a touch screen, also when paired as a browser.
   isTouchScreen: () => mode.car || mode.fingerprint.tesla,
+  onOpenMenu: openingPlayerMenu,
 });
 
 // A TV's remote moves focus and closes what is on top: on a screen paired as
@@ -179,8 +180,6 @@ let routeTransitionGeneration = 0;
 let currentView = parseRoute().view;
 // Settings opened from the home screen pushed /settings: closing goes back.
 let settingsPushed = false;
-// Settings opened from the player's top bar sit over the playing item.
-let settingsOverPlayer = false;
 let settingsByKeyboard = false;
 
 const homeShown = () => !document.getElementById("overlay").classList.contains("hidden")
@@ -237,7 +236,6 @@ initRouter((route, navigation) => {
     void enterSettingsRoute(generation).catch((error) => console.error("[router] Failed to open settings:", error));
     return;
   }
-  settingsOverPlayer = false;
   settings.close();
   if (previous === "settings") settingsPushed = false;
   // Leaving settings over the home screen keeps the home screen as it was.
@@ -409,6 +407,7 @@ const mode = createMode({
     displayScale.setEligible(displayEligible());
     settings.displayChanged();
     remote.update();
+    ask.modeChanged();
     noteInputMode();
   },
 });
@@ -535,15 +534,9 @@ const settings = createSettings({
   mode,
   displayScale,
   paths: mediaPaths,
-  danmaku: danmakuSettings,
   report: recordDeviceEvent,
   onForget: (options) => forgetThisScreen(options),
   onRequestClose: () => {
-    if (settingsOverPlayer) {
-      settingsOverPlayer = false;
-      settings.close();
-      return;
-    }
     if (settingsPushed) {
       settingsPushed = false;
       history.back();
@@ -554,7 +547,6 @@ const settings = createSettings({
 });
 
 danmakuSettings.subscribe((_settings, reason, changes) => {
-  settings.danmakuChanged();
   if (reason !== "agent") for (const name of Object.keys(changes || {})) ownActions.note(`danmaku:${name}`);
 });
 
@@ -562,6 +554,7 @@ danmakuSettings.subscribe((_settings, reason, changes) => {
 // microphone listens, a player kept behind the home screen plays quietly, so
 // its sound does not drown the request.
 const ask = createAsk({
+  speakFirst: () => mode.car,
   report: recordDeviceEvent,
   duck: (listening) => state.player?.setVolume?.(state.isMuted ? 0 : listening ? 0.1 : 1),
 });
@@ -572,13 +565,6 @@ document.getElementById("btn-settings").addEventListener("click", (event) => {
   navigate("/settings");
 });
 
-// The player's gear opens the same sheet over the item, which plays on.
-document.getElementById("btn-player-settings").addEventListener("click", (event) => {
-  event.stopPropagation();
-  settingsOverPlayer = true;
-  void settings.show({ instant: event.detail === 0 });
-});
-
 // What plays, in a sheet over it (Agent Note 2026-10-25-metadata-plugins).
 const details = createDetails({
   dialog: document.getElementById("details"),
@@ -586,7 +572,6 @@ const details = createDetails({
   closeButton: document.getElementById("details-close"),
 });
 document.getElementById("btn-details").addEventListener("click", (event) => {
-  event.stopPropagation();
   if (state.source) void details.show(sourceKeyOf(state.source), { instant: event.detail === 0 });
 });
 
@@ -594,13 +579,11 @@ document.getElementById("btn-details").addEventListener("click", (event) => {
 // for 7 days: through the browser's share sheet where it has one, else
 // copied, else shown to copy by hand. The sheet and the clipboard need the
 // tap still fresh, which Yolo's answer may outlast.
-document.getElementById("btn-share").addEventListener("click", (event) => {
-  event.stopPropagation();
-  void shareWithFriend();
-});
+document.getElementById("btn-share").addEventListener("click", () => void shareWithFriend());
 
-// While Yolo makes the link, the button says so: pressed, and past the
-// ring's own delay, the loading ring in place of its icon. One at a time.
+// While Yolo makes the link, the gear's menu stays open and its row says so:
+// past the ring's own delay, the loading ring in place of its icon. One at a
+// time.
 const shareButton = document.getElementById("btn-share");
 function shareBusy(busy) {
   if (busy) shareButton.setAttribute("aria-busy", "true");
@@ -619,6 +602,7 @@ async function shareWithFriend() {
     return;
   } finally {
     shareBusy(false);
+    closeMenus();
   }
   if (navigator.share) {
     try {

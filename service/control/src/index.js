@@ -173,7 +173,7 @@ async function sendFeedDigests(env) {
 // loaded only for an instance that chose one
 // (Agent Note 2026-10-14-dns-provider-plugins).
 const dnsProviders = async () => (await plugins()).dnsProviders;
-const { checkLan, checkWan } = ownerChecks({ loadProviders: dnsProviders, onPathsChanged: refreshScreens });
+const { checkLan, checkTailnet, checkWan } = ownerChecks({ loadProviders: dnsProviders, onPathsChanged: refreshScreens });
 
 // The owner's settings (api/owner.js) list and revoke agents' grants with the
 // provider's helpers; they are not behind a bearer token, so they bypass it.
@@ -181,6 +181,7 @@ const ownerApp = createOwnerApp({
   servicesFor: buildServices,
   oauthFor: (env, request) => getOAuthApi(providerOptions(publicOrigin(env, request)), env),
   checkLan,
+  checkTailnet,
   checkWan,
 });
 

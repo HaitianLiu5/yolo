@@ -4,6 +4,9 @@ import Foundation
 /// (Agent Note 2026-10-13-media-off-the-worker).
 public enum MediaPath: String, Sendable, CaseIterable, Comparable {
   case lan
+  /// The node's Tailscale address, for the owner's devices on that tailnet
+  /// (Agent Note 2026-12-26-tailnet-direct-play).
+  case tailnet
   case wan
   case relay
 
@@ -33,6 +36,7 @@ public struct MediaListener: Sendable, Equatable {
 /// `{ paths: [{ path, origin, notAfter, home? }], relayMode, domain? }`.
 public struct MediaInfo: Sendable, Equatable {
   public let lan: MediaListener?
+  public let tailnet: MediaListener?
   public let wan: MediaListener?
   public let relayMode: RelayMode
   /// False on an instance without a domain.
@@ -41,18 +45,17 @@ public struct MediaInfo: Sendable, Equatable {
   public var relay: Bool { relayMode != .off }
 
   public init(json: JSONValue) {
-    var lan: MediaListener?
-    var wan: MediaListener?
+    var listeners: [MediaPath: MediaListener] = [:]
     for entry in json["paths"]?.array ?? [] {
       guard let path = entry["path"]?.string.flatMap(MediaPath.init(rawValue:)), path != .relay,
             let origin = entry["origin"]?.string
       else { continue }
       let notAfter = entry["notAfter"]?.number.map { Date(timeIntervalSince1970: $0 / 1000) }
-      let listener = MediaListener(path: path, origin: origin, notAfter: notAfter, home: path == .wan && entry["home"]?.bool == true)
-      if path == .lan { lan = listener } else { wan = listener }
+      listeners[path] = MediaListener(path: path, origin: origin, notAfter: notAfter, home: path == .wan && entry["home"]?.bool == true)
     }
-    self.lan = lan
-    self.wan = wan
+    lan = listeners[.lan]
+    tailnet = listeners[.tailnet]
+    wan = listeners[.wan]
     // A mode missing or unknown is `auto`, as the Hub takes it.
     relayMode = json["relayMode"]?.string.flatMap(RelayMode.init(rawValue:)) ?? .auto
     domain = json["domain"]?.bool != false
@@ -61,6 +64,7 @@ public struct MediaInfo: Sendable, Equatable {
   public func listener(_ path: MediaPath) -> MediaListener? {
     switch path {
     case .lan: lan
+    case .tailnet: tailnet
     case .wan: wan
     case .relay: nil
     }
@@ -69,7 +73,7 @@ public struct MediaInfo: Sendable, Equatable {
   /// relay, whose streams have no origin of their own.
   public func path(ofOrigin origin: String?) -> MediaPath {
     guard let origin else { return .relay }
-    return origin == lan?.origin ? .lan : origin == wan?.origin ? .wan : .relay
+    return MediaPath.allCases.first { listener($0)?.origin == origin } ?? .relay
   }
 }
 
@@ -133,12 +137,12 @@ public struct MediaPathChoice: Sendable, Equatable {
 
 /// Probes the node's media listeners as the player's `media-paths.js` does:
 /// every listener at once, each with its timeout, and the first that
-/// answers in the order lan, wan, relay wins. A native client sets the
+/// answers in the order lan, tailnet, wan, relay wins. A native client sets the
 /// probe's `Origin` itself, the server's origin, since a media origin known
 /// by its IP address answers the probe only to that origin
 /// (Agent Note 2026-10-19-client-protocol, Media).
 public struct MediaPathProber: Sendable {
-  public static let timeouts: [MediaPath: TimeInterval] = [.lan: 2, .wan: 5]
+  public static let timeouts: [MediaPath: TimeInterval] = [.lan: 2, .tailnet: 4, .wan: 5]
 
   public let server: ServerAddress
   public let transport: any HTTPTransport
@@ -179,7 +183,7 @@ public struct MediaPathProber: Sendable {
   public func choose(_ media: MediaInfo, lanEnabled: Bool = true, lanTimeout: TimeInterval? = nil) async -> MediaPathChoice {
     var probes: [MediaPath: ProbeOutcome] = [:]
     await withTaskGroup(of: (MediaPath, ProbeOutcome).self) { group in
-      for listener in [media.lan, media.wan].compactMap({ $0 }) {
+      for listener in [media.lan, media.tailnet, media.wan].compactMap({ $0 }) {
         if listener.path == .lan && !lanEnabled {
           probes[.lan] = .off
           continue
@@ -195,9 +199,7 @@ public struct MediaPathProber: Sendable {
   /// The first path in order whose probe answered, else the relay when it
   /// is allowed.
   public static func pick(_ probes: [MediaPath: ProbeOutcome], relay: Bool) -> MediaPath? {
-    if probes[.lan] == .ok { return .lan }
-    if probes[.wan] == .ok { return .wan }
-    return relay ? .relay : nil
+    MediaPath.allCases.first { $0 != .relay && probes[$0] == .ok } ?? (relay ? .relay : nil)
   }
 
   static func hairpin(_ outcome: ProbeOutcome?) -> String? {

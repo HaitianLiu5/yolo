@@ -113,7 +113,7 @@ export function assemblePlaybackHealth({ now = Date.now(), device, state = null,
     hints.push(`The video is capped at ${limits.maxVideoKbps} kbps (the node allows ${limits.ceilingKbps}): a step down after a stall, or where this screen's streams on this path start, from its own history or the path's default.`);
   }
   if (path.now === "relay") {
-    const why = probes ? `; ${[["lan", "the LAN probe"], ["wan", "the remote probe"]].filter(([key]) => probes[key]).map(([key, label]) => `${label}: ${probes[key]}`).join(", ")}` : "";
+    const why = probes ? `; ${[["lan", "the LAN probe"], ["tailnet", "the Tailscale probe"], ["wan", "the remote probe"]].filter(([key]) => probes[key]).map(([key, label]) => `${label}: ${probes[key]}`).join(", ")}` : "";
     hints.push(`Media goes through the Cloudflare relay${why}.`);
   }
   const errors = rebuilds.filter((event) => AFTER_ERRORS.has(event.reason) && event.ago <= RECENT_ERROR_SECONDS).length;

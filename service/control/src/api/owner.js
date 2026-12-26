@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { errorBody, relayMode as asRelayMode, toYoloError, YoloError } from "@useyolo/core";
 import { createSession, destroySession, getSession, revokeAllSessions } from "../auth/session.js";
-import { maintainLan, presentLan, readLanState } from "../edge/lan.js";
+import { maintainLan, maintainTailnet, presentLan, readLanState, readTailnetState } from "../edge/lan.js";
 import { RELAY_NOTE } from "../edge/paths.js";
 import { maintainWan, presentWan, readWanState } from "../edge/wan.js";
 import { readImageLinks, resetImageLinks } from "../store/image-links.js";
@@ -61,9 +61,10 @@ async function jsonBody(c) {
  *   helpers (listUserGrants, revokeGrant, lookupClient)
  * @param {(env: object) => Promise<object>} [options.checkLan]  runs LAN maintenance now (edge/lan.js), as an
  *   interactive run: a slow DNS provider's certificate order is left to the cron run
+ * @param {(env: object) => Promise<object>} [options.checkTailnet]  the same for the tailnet listener
  * @param {(env: object) => Promise<object>} [options.checkWan]  runs remote maintenance now (edge/wan.js)
  */
-export function createOwnerApp({ servicesFor, oauthFor, checkLan = (env) => maintainLan(env, { interactive: true }), checkWan = (env) => maintainWan(env, { interactive: true }), log = (record) => console.log(record) }) {
+export function createOwnerApp({ servicesFor, oauthFor, checkLan = (env) => maintainLan(env, { interactive: true }), checkTailnet = (env) => maintainTailnet(env, { interactive: true }), checkWan = (env) => maintainWan(env, { interactive: true }), log = (record) => console.log(record) }) {
   const app = new Hono().basePath("/v1/owner");
   const publicOrigin = (c) => new URL(c.env.PUBLIC_ORIGIN || c.req.url).origin;
 
@@ -197,13 +198,14 @@ export function createOwnerApp({ servicesFor, oauthFor, checkLan = (env) => main
   // stream, and the streams each path carried over 7 days. A change of the
   // mode writes a security log line and tells the connected screens, which
   // probe again. A check now may take a minute when a certificate is due.
-  const mediaView = async (c, { lan, wan } = {}) => {
+  const mediaView = async (c, { lan, tailnet, wan } = {}) => {
     const settings = await readMediaSettings(c.env.DB, c.get("userId"));
     const remote = await remoteWanted(c.env.DB);
     const usage = await Promise.resolve().then(() => services(c).mediaUsage()).catch(() => null);
     return {
       relay: { mode: settings.relayMode, on: settings.relay, note: RELAY_NOTE },
       lan: lan ?? presentLan(await readLanState(c.env.OAUTH_KV), c.env),
+      tailnet: tailnet ?? presentLan(await readTailnetState(c.env.OAUTH_KV), c.env),
       remote: wan ?? presentWan(await readWanState(c.env.OAUTH_KV), c.env, { remote }),
       screens: usage?.screens ?? null,
       streams: usage?.streams ?? null,
@@ -238,7 +240,8 @@ export function createOwnerApp({ servicesFor, oauthFor, checkLan = (env) => main
   app.post("/media/check", owner, async (c) => {
     const lan = await checkLan(c.env);
     const wan = await checkWan(c.env);
-    return c.json(await mediaView(c, { lan, wan }));
+    const tailnet = await checkTailnet(c.env);
+    return c.json(await mediaView(c, { lan, tailnet, wan }));
   });
 
   // --- Voice (Agent Note 2026-10-18-agent-from-the-screen) -----------------

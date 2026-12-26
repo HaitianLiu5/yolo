@@ -27,7 +27,8 @@ struct RootView: View {
     Group {
       switch model.screen {
       case .starting:
-        ProgressView()
+        // Gone before it is seen: the launch finds a pairing or none at once.
+        Color.clear
       case .findServer(let error):
         FindServerView(error: error)
       case .confirm(let server):
@@ -40,7 +41,7 @@ struct RootView: View {
         UpdateView(address: address, appIsOlder: true)
       case .updateServer(let address):
         UpdateView(address: address, appIsOlder: false)
-      case .ready:
+      case .resuming, .ready:
         MainTabs()
       }
     }

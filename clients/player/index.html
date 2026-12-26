@@ -111,29 +111,97 @@
           </button>
           <div id="media-title"></div>
         </div>
-        <!-- Ask by voice, over what plays (ask.js) -->
-        <button id="btn-player-speak" class="control-pill hidden" type="button" aria-label="Ask by voice" aria-haspopup="dialog"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="currentColor" d="M12 14c1.66 0 2.99-1.34 2.99-3L15 5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zm5.3-3c0 3-2.54 5.1-5.3 5.1S6.7 14 6.7 11H5c0 3.41 2.72 6.23 6 6.72V21h2v-3.28c3.28-.48 6-3.3 6-6.72h-1.7z"/></svg></button>
+        <!-- Ask, over what plays (ask.js) -->
+        <button id="btn-player-ask" class="control-pill hidden" type="button" aria-label="Ask" aria-haspopup="dialog"><svg class="icon-ask" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="currentColor" d="M19 9l1.25-2.75L23 5l-2.75-1.25L19 1l-1.25 2.75L15 5l2.75 1.25L19 9zm-7.5.5L9 4 6.5 9.5 1 12l5.5 2.5L9 20l2.5-5.5L17 12l-5.5-2.5zM19 15l-1.25 2.75L15 19l2.75 1.25L19 23l1.25-2.75L23 19l-2.75-1.25L19 15z"/></svg><svg class="icon-voice" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="currentColor" d="M12 14c1.66 0 2.99-1.34 2.99-3L15 5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zm5.3-3c0 3-2.54 5.1-5.3 5.1S6.7 14 6.7 11H5c0 3.41 2.72 6.23 6 6.72V21h2v-3.28c3.28-.48 6-3.3 6-6.72h-1.7z"/></svg></button>
       </div>
 
-      <!-- Over the bottom row, each above its button: the subtitle, audio, and speed menus -->
+      <!-- Over the bottom row, each above its button: the subtitle menu and the gear's -->
       <div id="subs-panel" class="hidden">
-        <div id="subs-list"></div>
+        <div id="subs-list" class="menu-list"></div>
       </div>
-      <div id="audio-panel" class="hidden">
-        <div id="audio-list"></div>
-      </div>
-      <!-- The speed: a slider from 0.5× to the engine's fastest, and presets (controls.js) -->
-      <div id="speed-panel" class="hidden">
-        <div id="speed-header">
-          <span>Playback speed</span>
-          <span id="speed-current">1×</span>
+      <!-- The gear's menu: what can change about what plays, each with its
+           choices one step in (player-menu.js) -->
+      <div id="player-menu" class="hidden">
+        <div class="menu-view" data-view="root">
+          <button id="btn-quality" class="menu-row" type="button" data-view="quality">
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H5V5h14v14zM11 15H9.5v-2h-2v2H6V9h1.5v2.5h2V9H11v6zm2-6h4c.55 0 1 .45 1 1v4c0 .55-.45 1-1 1h-4V9zm1.5 4.5h2v-3h-2v3z"/></svg>
+            <span class="menu-label">Quality</span>
+            <span class="menu-value"></span>
+            <svg class="menu-chevron" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></svg>
+          </button>
+          <button id="btn-speed" class="menu-row" type="button" data-view="speed">
+            <svg viewBox="0 0 24 24" fill="currentColor" width="24" height="24" aria-hidden="true"><path d="M20.38 8.57l-1.23 1.85a8 8 0 0 1-.22 7.58H5.07A8 8 0 0 1 15.58 6.85l1.85-1.23A10 10 0 0 0 3.35 19a2 2 0 0 0 1.72 1h13.85a2 2 0 0 0 1.74-1 10 10 0 0 0-.27-10.44zm-9.79 6.84a2 2 0 0 0 2.83 0l5.66-8.49-8.49 5.66a2 2 0 0 0 0 2.83z"/></svg>
+            <span class="menu-label">Playback speed</span>
+            <span class="menu-value"></span>
+            <svg class="menu-chevron" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></svg>
+          </button>
+          <button id="btn-audio" class="menu-row hidden" type="button" data-view="audio">
+            <svg viewBox="0 0 24 24" fill="currentColor" width="24" height="24">
+                <path d="M12 3v9.28c-.47-.17-.97-.28-1.5-.28C8.01 12 6 14.01 6 16.5S8.01 21 10.5 21c2.31 0 4.2-1.75 4.45-4H15V6h4V3h-7z"/>
+              </svg>
+            <span class="menu-label">Audio Track</span>
+            <span class="menu-value"></span>
+            <svg class="menu-chevron" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></svg>
+          </button>
+          <button id="btn-danmaku" class="menu-row hidden" type="button" data-view="danmaku">
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20 2H4c-1.1 0-1.99.9-1.99 2L2 22l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zM6 9h12v2H6V9zm8 5H6v-2h8v2zm4-6H6V6h12v2z"/></svg>
+            <span class="menu-label">Danmaku</span>
+            <span class="menu-value"></span>
+            <svg class="menu-chevron" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></svg>
+          </button>
+          <button id="btn-details" class="menu-row" type="button" aria-haspopup="dialog">
+            <svg viewBox="0 0 24 24" fill="currentColor" width="24" height="24" aria-hidden="true"><path d="M11 7h2v2h-2zm0 4h2v6h-2zm1-9C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8z"/></svg>
+            <span class="menu-label">About this video</span>
+          </button>
+          <button id="btn-share" class="menu-row" type="button">
+            <span class="menu-icon"><span class="loading-ring" aria-hidden="true"></span><svg viewBox="0 0 24 24" fill="currentColor" width="24" height="24" aria-hidden="true"><path d="M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11c.54.5 1.25.81 2.04.81 1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3c0 .24.04.47.09.7L8.04 9.81C7.5 9.31 6.79 9 6 9c-1.66 0-3 1.34-3 3s1.34 3 3 3c.79 0 1.5-.31 2.04-.81l7.12 4.16c-.05.21-.08.43-.08.65 0 1.61 1.31 2.92 2.92 2.92s2.92-1.31 2.92-2.92-1.31-2.92-2.92-2.92z"/></svg></span>
+            <span class="menu-label">Share with a friend</span>
+          </button>
+          <button id="btn-airplay" class="menu-row hidden" type="button">
+            <svg viewBox="0 0 24 24" fill="currentColor" width="24" height="24" aria-hidden="true">
+                <path d="M6 22h12l-6-6zM21 3H3c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h4v-2H3V5h18v12h-4v2h4c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2z"/>
+              </svg>
+            <span class="menu-label">AirPlay</span>
+          </button>
         </div>
-        <div id="speed-slider" role="slider" tabindex="0" aria-label="Playback speed" aria-valuemin="0.5" aria-valuemax="5" aria-valuenow="1" aria-valuetext="1×">
-          <div id="speed-track"><div id="speed-fill"></div></div>
-          <div id="speed-thumb"></div>
+        <div class="menu-view hidden" data-view="quality">
+          <button class="menu-back" type="button">
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M15.41 7.41L14 6l-6 6 6 6 1.41-1.41L10.83 12z"/></svg>
+            <span class="menu-label">Quality</span>
+          </button>
+          <div id="quality-list" class="menu-list"></div>
+          <p id="quality-note" class="menu-note hidden"></p>
         </div>
-        <div id="speed-presets" role="group" aria-label="Preset speeds"></div>
-        <p id="speed-note" class="hidden"></p>
+        <div class="menu-view hidden" data-view="audio">
+          <button class="menu-back" type="button">
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M15.41 7.41L14 6l-6 6 6 6 1.41-1.41L10.83 12z"/></svg>
+            <span class="menu-label">Audio Track</span>
+          </button>
+          <div id="audio-list" class="menu-list"></div>
+        </div>
+        <div class="menu-view hidden" data-view="danmaku">
+          <button class="menu-back" type="button">
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M15.41 7.41L14 6l-6 6 6 6 1.41-1.41L10.83 12z"/></svg>
+            <span class="menu-label">Danmaku</span>
+          </button>
+          <div id="danmaku-options"></div>
+        </div>
+        <!-- A slider from 0.5× to the engine's fastest, and presets (controls.js) -->
+        <div class="menu-view hidden" data-view="speed">
+          <button class="menu-back" type="button">
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M15.41 7.41L14 6l-6 6 6 6 1.41-1.41L10.83 12z"/></svg>
+            <span class="menu-label">Playback speed</span>
+          </button>
+          <div id="speed-options">
+            <div id="speed-current">1×</div>
+            <div id="speed-slider" role="slider" tabindex="0" aria-label="Playback speed" aria-valuemin="0.5" aria-valuemax="5" aria-valuenow="1" aria-valuetext="1×">
+              <div id="speed-track"><div id="speed-fill"></div></div>
+              <div id="speed-thumb"></div>
+            </div>
+            <div id="speed-presets" role="group" aria-label="Preset speeds"></div>
+            <p id="speed-note" class="hidden"></p>
+          </div>
+        </div>
       </div>
 
       <!-- Over the picture's centre: previous, play or pause, next -->
@@ -193,22 +261,6 @@
             </div>
           </div>
           <div id="controls-actions" class="control-pill">
-            <button id="btn-danmaku" type="button" aria-label="Show danmaku" aria-pressed="false" class="hidden">
-              <!-- The bubble with a badge in its corner: a check while on, a
-                   "no" sign while off. -->
-              <svg viewBox="0 0 24 24" fill="currentColor" width="24" height="24" aria-hidden="true">
-                <mask id="danmaku-badge-cut">
-                  <rect width="24" height="24" fill="#fff"/>
-                  <circle cx="19" cy="19" r="6" fill="#000"/>
-                </mask>
-                <path mask="url(#danmaku-badge-cut)" d="M20 2H4c-1.1 0-1.99.9-1.99 2L2 22l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zM6 9h12v2H6V9zm8 5H6v-2h8v2zm4-6H6V6h12v2z"/>
-                <path class="danmaku-on" d="M16.1 19.1l2 2 3.8-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-                <g class="danmaku-off" fill="none" stroke="currentColor" stroke-width="1.5">
-                  <circle cx="19" cy="19" r="3.6"/>
-                  <path d="M16.5 21.5l5-5"/>
-                </g>
-              </svg>
-            </button>
             <!-- YouTube's CC: outlined while off; filled and underlined while
                  subtitles show. -->
             <button id="btn-subs" type="button" aria-label="Subtitles" class="hidden">
@@ -220,32 +272,8 @@
                 </g>
               </svg>
             </button>
-            <button id="btn-audio" type="button" aria-label="Audio Track" class="hidden">
-              <svg viewBox="0 0 24 24" fill="currentColor" width="24" height="24">
-                <path d="M12 3v9.28c-.47-.17-.97-.28-1.5-.28C8.01 12 6 14.01 6 16.5S8.01 21 10.5 21c2.31 0 4.2-1.75 4.45-4H15V6h4V3h-7z"/>
-              </svg>
-            </button>
-            <!-- The speed panel (controls.js); the speed shows here while it is not 1× -->
-            <button id="btn-speed" type="button" aria-label="Playback speed" aria-haspopup="true">
-              <svg viewBox="0 0 24 24" fill="currentColor" width="24" height="24" aria-hidden="true"><path d="M20.38 8.57l-1.23 1.85a8 8 0 0 1-.22 7.58H5.07A8 8 0 0 1 15.58 6.85l1.85-1.23A10 10 0 0 0 3.35 19a2 2 0 0 0 1.72 1h13.85a2 2 0 0 0 1.74-1 10 10 0 0 0-.27-10.44zm-9.79 6.84a2 2 0 0 0 2.83 0l5.66-8.49-8.49 5.66a2 2 0 0 0 0 2.83z"/></svg>
-              <span class="speed-value"></span>
-            </button>
-            <!-- Web mode's <video> engine only, where the browser offers them -->
-            <button id="btn-airplay" type="button" aria-label="AirPlay" class="hidden">
-              <svg viewBox="0 0 24 24" fill="currentColor" width="24" height="24" aria-hidden="true">
-                <path d="M6 22h12l-6-6zM21 3H3c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h4v-2H3V5h18v12h-4v2h4c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2z"/>
-              </svg>
-            </button>
-            <!-- What this item is: synopsis and cast (details.js) -->
-            <button id="btn-details" type="button" aria-label="About this video" aria-haspopup="dialog">
-              <svg viewBox="0 0 24 24" fill="currentColor" width="24" height="24" aria-hidden="true"><path d="M11 7h2v2h-2zm0 4h2v6h-2zm1-9C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8z"/></svg>
-            </button>
-            <!-- A link for a friend to watch this item (main.js) -->
-            <button id="btn-share" type="button" aria-label="Share with a friend">
-              <span class="loading-ring" aria-hidden="true"></span>
-              <svg viewBox="0 0 24 24" fill="currentColor" width="24" height="24" aria-hidden="true"><path d="M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11c.54.5 1.25.81 2.04.81 1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3c0 .24.04.47.09.7L8.04 9.81C7.5 9.31 6.79 9 6 9c-1.66 0-3 1.34-3 3s1.34 3 3 3c.79 0 1.5-.31 2.04-.81l7.12 4.16c-.05.21-.08.43-.08.65 0 1.61 1.31 2.92 2.92 2.92s2.92-1.31 2.92-2.92-1.31-2.92-2.92-2.92z"/></svg>
-            </button>
-            <button id="btn-player-settings" type="button" aria-label="Settings" aria-haspopup="dialog">
+            <!-- Everything else about what plays, in one menu (player-menu.js) -->
+            <button id="btn-player-settings" type="button" aria-label="Settings" aria-haspopup="true">
               <svg viewBox="0 0 24 24" fill="currentColor" width="24" height="24" aria-hidden="true"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.488.488 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.484.484 0 0 0-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg>
             </button>
             <button id="btn-fullscreen" type="button" aria-label="Full screen" class="hidden">
@@ -295,8 +323,7 @@
       <div id="browse-screen" class="hidden">
         <header id="home-header" class="home-header">
           <a class="brand" href="/" aria-label="Yolo home"><svg viewBox="4 0 250 160" width="62.5" height="40" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="12" stroke-linecap="round" stroke-linejoin="round" d="M14 86 C20 72 27 61 33 61 C38 61 35 96 47 97 C58 98 63 74 66 61 C66 88 64 122 58 140 C54 152 45 155 45 145 C45 130 68 106 90 93 C94 83 101 64 112 62 C99 61 89 79 92 91 C95 103 115 102 119 87 C123 73 118 61 112 62 C118 66 128 68 140 62 C152 56 168 30 168 16 C168 4 156 6 154 20 C152 40 152 80 156 94 C160 102 172 100 182 88 C186 76 196 64 206 62 C192 60 182 80 186 92 C190 104 210 102 214 86 C218 72 212 60 206 62 C214 68 228 70 244 58"/></svg></a>
-          <button id="btn-ask" class="icon-button hidden" type="button" aria-label="Ask" aria-haspopup="dialog"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="currentColor" d="M19 9l1.25-2.75L23 5l-2.75-1.25L19 1l-1.25 2.75L15 5l2.75 1.25L19 9zm-7.5.5L9 4 6.5 9.5 1 12l5.5 2.5L9 20l2.5-5.5L17 12l-5.5-2.5zM19 15l-1.25 2.75L15 19l2.75 1.25L19 23l1.25-2.75L23 19l-2.75-1.25L19 15z"/></svg></button>
-          <button id="btn-speak" class="icon-button hidden" type="button" aria-label="Ask by voice" aria-haspopup="dialog"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="currentColor" d="M12 14c1.66 0 2.99-1.34 2.99-3L15 5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zm5.3-3c0 3-2.54 5.1-5.3 5.1S6.7 14 6.7 11H5c0 3.41 2.72 6.23 6 6.72V21h2v-3.28c3.28-.48 6-3.3 6-6.72h-1.7z"/></svg></button>
+          <button id="btn-ask" class="icon-button hidden" type="button" aria-label="Ask" aria-haspopup="dialog"><svg class="icon-ask" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="currentColor" d="M19 9l1.25-2.75L23 5l-2.75-1.25L19 1l-1.25 2.75L15 5l2.75 1.25L19 9zm-7.5.5L9 4 6.5 9.5 1 12l5.5 2.5L9 20l2.5-5.5L17 12l-5.5-2.5zM19 15l-1.25 2.75L15 19l2.75 1.25L19 23l1.25-2.75L23 19l-2.75-1.25L19 15z"/></svg><svg class="icon-voice" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="currentColor" d="M12 14c1.66 0 2.99-1.34 2.99-3L15 5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zm5.3-3c0 3-2.54 5.1-5.3 5.1S6.7 14 6.7 11H5c0 3.41 2.72 6.23 6 6.72V21h2v-3.28c3.28-.48 6-3.3 6-6.72h-1.7z"/></svg></button>
           <form id="search-form" class="search" role="search" autocomplete="off">
             <svg class="search-icon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M15.5 14h-.79l-.28-.27A6.471 6.471 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
             <input id="search-input" type="search" name="q" placeholder="Search, or paste a link" enterkeyhint="search" spellcheck="false" aria-label="Search your libraries, or paste a video link" />
@@ -319,15 +346,6 @@
             <h2 id="search-title" class="visually-hidden">Results</h2>
           </div>
           <div id="search-results" class="results-grid"></div>
-        </section>
-        <section id="takeover-section" class="browse-section takeover hidden" aria-labelledby="takeover-title">
-          <div class="browse-header">
-            <h2 id="takeover-title">Continue from another screen</h2>
-          </div>
-          <p id="takeover-handed" class="takeover-handed hidden"></p>
-          <div class="browse-row-wrap">
-            <div id="takeover-list" class="browse-row"></div>
-          </div>
         </section>
         <section id="live-section" class="browse-section hidden" aria-labelledby="live-title">
           <div class="browse-header">
@@ -428,7 +446,7 @@
             <button id="eps-back" type="button" aria-label="Back to shows">
               <svg viewBox="0 0 24 24" fill="currentColor" width="24" height="24" aria-hidden="true"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></svg>
             </button>
-            <button id="eps-speak" class="hidden" type="button" aria-label="Ask by voice" aria-haspopup="dialog"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="currentColor" d="M12 14c1.66 0 2.99-1.34 2.99-3L15 5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zm5.3-3c0 3-2.54 5.1-5.3 5.1S6.7 14 6.7 11H5c0 3.41 2.72 6.23 6 6.72V21h2v-3.28c3.28-.48 6-3.3 6-6.72h-1.7z"/></svg></button>
+            <button id="eps-ask" class="hidden" type="button" aria-label="Ask" aria-haspopup="dialog"><svg class="icon-ask" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="currentColor" d="M19 9l1.25-2.75L23 5l-2.75-1.25L19 1l-1.25 2.75L15 5l2.75 1.25L19 9zm-7.5.5L9 4 6.5 9.5 1 12l5.5 2.5L9 20l2.5-5.5L17 12l-5.5-2.5zM19 15l-1.25 2.75L15 19l2.75 1.25L19 23l1.25-2.75L23 19l-2.75-1.25L19 15z"/></svg><svg class="icon-voice" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="currentColor" d="M12 14c1.66 0 2.99-1.34 2.99-3L15 5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zm5.3-3c0 3-2.54 5.1-5.3 5.1S6.7 14 6.7 11H5c0 3.41 2.72 6.23 6 6.72V21h2v-3.28c3.28-.48 6-3.3 6-6.72h-1.7z"/></svg></button>
             <h1 id="eps-show-title"></h1>
             <button class="section-done" type="button">Done</button>
           </div>

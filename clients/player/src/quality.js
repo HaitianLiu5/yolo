@@ -23,6 +23,15 @@
 //   nothing is rebuilt, any stream can teach it: a live one, whose buffer
 //   ends at the live edge, counts as healthy while it does not stall, and a
 //   stream whose bitrate its source does not name counts too.
+// - Up, `eager` (the <video> engine; never the canvas engine, whose long
+//   buffer is a car's way through a dead spot): a stream far below what the
+//   link carries is replaced soon instead of played to its end. Ten seconds
+//   of 1.6 times the headroom for a rung at least twice the cap, on a stream
+//   that nearly fills its cap, rebuild it at the highest such rung; at most
+//   twice an item, and not in the ten minutes after a step down. The rung is
+//   kept once it has played 90 seconds without a stall, as a step down's is.
+//   The rate kept after 90 seconds of headroom is then also the highest rung
+//   the link carried throughout, rather than one rung more.
 // - The viewport/device ceiling (capabilities.maxHeight) and the node's own
 //   bitrate ceiling still apply on top: a cap only ever lowers quality.
 // - Where the <video> engine's hls.js switches between a playlist's variants
@@ -52,17 +61,26 @@ export const QUALITY_POLICY = Object.freeze({
   healthyBufferSeconds: 30,
   upHeadroom: 1.6,
   upSustainMs: 90_000,
-  // No step up for two minutes after a step down. A step down within five
-  // minutes of a step up doubles the wait for the next step up, to at most
-  // fifteen minutes, so a link at the edge of a rung does not swing between
-  // it and the next; half an hour without a step down resets it.
+  // No kept step up for two minutes after a step down. A step down within
+  // five minutes of a step up doubles the wait for the next kept step up, to
+  // at most fifteen minutes, so a link at the edge of a rung does not swing
+  // between it and the next; half an hour without a step down resets it.
   upMinAfterDownMs: 120_000,
   oscillationWindowMs: 300_000,
   upMaxSustainMs: 900_000,
   penaltyResetMs: 1_800_000,
-  // How long a step down's rate plays without a stall before later streams
-  // start there.
-  keepDownAfterMs: 90_000,
+  // The eager step up (see the top of this file).
+  eagerSustainMs: 10_000,
+  eagerBufferSeconds: 8,
+  eagerMinGain: 2,
+  // A stream under this share of its cap has nothing more to give for a
+  // higher one: its source's best is what plays.
+  eagerFilledShare: 0.4,
+  eagerPerItem: 2,
+  eagerAfterDownMs: 10 * 60_000,
+  // How long a step's rate, down or eagerly up, plays without a stall
+  // before later streams start there.
+  keepAfterMs: 90_000,
   // The monitor looks about every second, and not while paused: a longer gap
   // starts that wait over, since nothing played through it.
   steadyGapMs: 5_000,
@@ -83,7 +101,7 @@ export const QUALITY_POLICY = Object.freeze({
 });
 
 const PENDING_TIMEOUT_MS = 60_000;
-const MEDIA_PATHS = new Set(["lan", "wan", "relay"]);
+const MEDIA_PATHS = new Set(["lan", "tailnet", "wan", "relay"]);
 
 const positive = (value) => {
   const number = Number(value);
@@ -129,7 +147,7 @@ export function createQualityController({ now = () => Date.now(), policy = QUALI
   // The device's cap (maxVideoKbps) for the stream that plays, or null for
   // the source's best within the node's ceiling. `known` turns true once a
   // stream said which applied. `path` is the media path that stream came by
-  // ("lan", "wan", "relay"), which the cap was learned on.
+  // ("lan", "tailnet", "wan", "relay"), which the cap was learned on.
   let cap = null;
   let known = false;
   let ceilingKbps = null;
@@ -138,9 +156,12 @@ export function createQualityController({ now = () => Date.now(), policy = QUALI
   // { maxVideoKbps } (null for no cap), or null when there is none since this
   // stream started.
   let next = null;
-  // The cap is a step down's that has not worked yet: this item plays at it,
-  // and Yolo keeps it only when it has (`next`).
+  // The cap is a step's, down or eagerly up, that has not worked yet: this
+  // item plays at it, and Yolo keeps it only when it has (`next`).
   let trial = false;
+  // The owner's own cap, which nothing here moves until they go back to Auto:
+  // undefined for Auto, null for the most the path carries, or kbps.
+  let chosen;
   let steadySince = 0;
   let observedAt = 0;
   let stream = null;
@@ -151,6 +172,12 @@ export function createQualityController({ now = () => Date.now(), policy = QUALI
   let bufferingSince = 0;
   let insufficientSince = 0;
   let headroomSince = 0;
+  // The least throughput since headroomSince, and the same for the eager step.
+  let headroomKbps = Infinity;
+  let eagerSince = 0;
+  let eagerKbps = Infinity;
+  let eagerSteps = 0;
+  let trialDirection = "down";
   let lastDownAt = -Infinity;
   let lastUpAt = -Infinity;
   let sustainMs = policy.upSustainMs;
@@ -189,12 +216,20 @@ export function createQualityController({ now = () => Date.now(), policy = QUALI
   function upTarget() {
     const from = startCap();
     if (from == null) return undefined;
-    const rung = ladder.find((candidate) => candidate > from);
-    const top = positive(ceilingKbps);
-    // Past the ladder, or at the node's ceiling: no device cap at all.
-    if (rung == null || (top && rung >= top)) return { maxVideoKbps: null, kbps: top || Math.max(from * 1.5, ladder.at(-1)) };
-    return { maxVideoKbps: rung, kbps: rung };
+    return stepsAbove(from)[0];
   }
+
+  // The rates above `from`, lowest first. Past the ladder, or at the node's
+  // ceiling: no device cap at all.
+  function stepsAbove(from) {
+    const top = positive(ceilingKbps);
+    const rungs = ladder.filter((rung) => rung > from && (!top || rung < top)).map((rung) => ({ maxVideoKbps: rung, kbps: rung }));
+    return [...rungs, { maxVideoKbps: null, kbps: top || Math.max(from * 1.5, ladder.at(-1)) }];
+  }
+
+  // The highest rate above `from` that `throughputKbps` carries comfortably.
+  const carried = (from, throughputKbps, speed) => stepsAbove(from)
+    .filter((step) => throughputKbps >= (step.kbps + stream.audioKbps) * speed * policy.upHeadroom).at(-1);
 
   return {
     /** The cap this device plays with, or null (the source's best). */
@@ -212,8 +247,38 @@ export function createQualityController({ now = () => Date.now(), policy = QUALI
      */
     requestCap(requestPath = undefined) {
       if (!known) return undefined;
+      if (chosen !== undefined) return chosen;
       if (requestPath !== undefined && path && requestPath !== path) return undefined;
       return startCap();
+    },
+
+    /** The owner's quality: undefined for Auto, null for the highest, or a cap in kbps. */
+    get chosen() {
+      return chosen;
+    },
+
+    /** The rungs the owner may choose: those under the playing path's ceiling. */
+    get choices() {
+      return ladder.filter((rung) => !positive(ceilingKbps) || rung < ceilingKbps);
+    },
+
+    /**
+     * The owner chose a quality. A cap is a new stream the caller asks for;
+     * Auto goes on from what plays.
+     * @param {number | null | undefined} value
+     */
+    choose(value) {
+      chosen = value;
+      pending = null;
+      next = null;
+      trial = false;
+      insufficientSince = 0;
+      headroomSince = 0;
+      eagerSince = 0;
+      if (value !== undefined) {
+        known = true;
+        cap = value;
+      }
     },
 
     /**
@@ -251,7 +316,10 @@ export function createQualityController({ now = () => Date.now(), policy = QUALI
       }
       path = MEDIA_PATHS.has(streamPath) ? streamPath : null;
       next = null;
-      if (!sameItem) floorKbps = null;
+      if (!sameItem) {
+        floorKbps = null;
+        eagerSteps = 0;
+      }
       itemKey = key;
       stream = {
         videoKbps: positive(profile?.videoKbps),
@@ -265,11 +333,16 @@ export function createQualityController({ now = () => Date.now(), policy = QUALI
       if (nothingLower) floorKbps = stream.videoKbps;
       // A step down's stream tries its rate, and so does a new stream of the
       // item at that rate (a seek's, a recovery's).
-      trial = sameItem && cap != null && (steppedDown ? !nothingLower : trial && cap === capBefore);
+      const steppedUp = pending?.direction === "up";
+      trial = sameItem && (steppedUp || (steppedDown ? cap != null && !nothingLower : trial && cap === capBefore));
+      if (steppedUp || steppedDown) trialDirection = steppedUp ? "up" : "down";
       pending = null;
       bufferingSince = 0;
       insufficientSince = 0;
       headroomSince = 0;
+      headroomKbps = Infinity;
+      eagerSince = 0;
+      eagerKbps = Infinity;
       steadySince = 0;
       observedAt = 0;
     },
@@ -288,20 +361,22 @@ export function createQualityController({ now = () => Date.now(), policy = QUALI
      * `remainingSeconds` and `restBuffered` are left out (null) by an engine
      * that does not know them; each rule that needs one then applies as if
      * it did not exist. `stallsOnly` holds a step down until playback
-     * stalls (a new stream would close the system's fullscreen player).
+     * stalls (a new stream would close the system's fullscreen player). `eager`
+     * lets a step up replace a stream far below what the link carries.
      * A step down is a rebuild the caller asks Yolo for (`rebuild: true`);
      * a step up, or a step down's rate that has worked (`why: "sustained"`),
      * is kept for the next stream (`rebuild: false`).
      * @param {{ throughputKbps: number, sampleCount: number, bufferedAheadSeconds: number,
      *   buffering: boolean, adaptive?: boolean, sampleAgeMs?: number | null, downloading?: boolean | null,
-     *   remainingSeconds?: number | null, restBuffered?: boolean, playbackRate?: number, stallsOnly?: boolean }} sample
+     *   remainingSeconds?: number | null, restBuffered?: boolean, playbackRate?: number, stallsOnly?: boolean, eager?: boolean }} sample
      * @returns {null | { direction: "down" | "up", rebuild: boolean, maxVideoKbps: number | null, fromVideoKbps: number,
      *   throughputKbps: number, mediaKbps: number, why: string, path?: string | null }}
      */
     observe({
       throughputKbps = 0, sampleCount = 0, bufferedAheadSeconds = 0, buffering = false, adaptive = false,
-      sampleAgeMs = null, downloading = null, remainingSeconds = null, restBuffered = false, playbackRate = 1, stallsOnly = false,
+      sampleAgeMs = null, downloading = null, remainingSeconds = null, restBuffered = false, playbackRate = 1, stallsOnly = false, eager = false,
     } = {}) {
+      if (chosen !== undefined) return null;
       const t = now();
       if (buffering) bufferingSince ||= t;
       else bufferingSince = 0;
@@ -353,13 +428,37 @@ export function createQualityController({ now = () => Date.now(), policy = QUALI
       }
 
       // --- A step down that worked: kept for the next stream --------------
-      if (trial && t - steadySince >= policy.keepDownAfterMs) {
+      if (trial && t - steadySince >= policy.keepAfterMs) {
         trial = false;
         next = { maxVideoKbps: cap };
         return note({
-          direction: "down", rebuild: false, maxVideoKbps: cap, fromVideoKbps: stream.videoKbps, throughputKbps: Math.round(throughput),
+          direction: trialDirection, rebuild: false, maxVideoKbps: cap, fromVideoKbps: stream.videoKbps, throughputKbps: Math.round(throughput),
           mediaKbps, why: "sustained", path,
         });
+      }
+
+      // --- Up now, eagerly: a stream far below what the link carries -------
+      const fast = eager && !stallsOnly && !adaptive && !stream.isLive && !stale && !buffering && cap != null
+        && samples >= policy.upMinSamples && buffered >= policy.eagerBufferSeconds
+        && stream.videoKbps >= cap * policy.eagerFilledShare
+        && eagerSteps < policy.eagerPerItem && t - lastDownAt >= policy.eagerAfterDownMs;
+      eagerKbps = fast ? Math.min(eagerKbps, throughput) : Infinity;
+      const leap = fast ? carried(cap, eagerKbps, speed) : null;
+      if (leap && leap.kbps >= cap * policy.eagerMinGain) {
+        eagerSince ||= t;
+        if (t - eagerSince >= policy.eagerSustainMs) {
+          eagerSteps += 1;
+          lastUpAt = t;
+          next = null;
+          return decide({
+            direction: "up", rebuild: true, maxVideoKbps: leap.maxVideoKbps, fromVideoKbps: stream.videoKbps, throughputKbps: Math.round(throughput),
+            mediaKbps, why: "far_below", path,
+          });
+        }
+      } else {
+        // The next second starts over, from what it measures alone.
+        eagerSince = 0;
+        eagerKbps = Infinity;
       }
 
       // --- Up: kept for the next stream, from any stream ------------------
@@ -373,16 +472,20 @@ export function createQualityController({ now = () => Date.now(), policy = QUALI
         && throughput >= (up.kbps + stream.audioKbps) * speed * policy.upHeadroom;
       if (!comfortable) {
         headroomSince = 0;
+        headroomKbps = Infinity;
         return null;
       }
       headroomSince ||= t;
+      headroomKbps = Math.min(headroomKbps, throughput);
       if (t - headroomSince < sustainMs || t - stream.startedAt < sustainMs || t - lastDownAt < policy.upMinAfterDownMs) return null;
+      const kept = (eager && carried(startCap(), headroomKbps, speed)) || up;
       headroomSince = 0;
+      headroomKbps = Infinity;
       lastUpAt = t;
       trial = false;
-      next = { maxVideoKbps: up.maxVideoKbps };
+      next = { maxVideoKbps: kept.maxVideoKbps };
       return note({
-        direction: "up", rebuild: false, maxVideoKbps: up.maxVideoKbps, fromVideoKbps: stream.videoKbps, throughputKbps: Math.round(throughput),
+        direction: "up", rebuild: false, maxVideoKbps: kept.maxVideoKbps, fromVideoKbps: stream.videoKbps, throughputKbps: Math.round(throughput),
         mediaKbps, why: "headroom", path,
       });
     },
@@ -391,6 +494,7 @@ export function createQualityController({ now = () => Date.now(), policy = QUALI
     snapshot() {
       return {
         cap,
+        chosen,
         known,
         ceilingKbps,
         path,

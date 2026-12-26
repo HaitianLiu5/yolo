@@ -70,7 +70,10 @@ export function showLoading({ artwork = null } = {}) {
   if (!artwork) return;
   void Promise.resolve(artworkSource(landscapeArtwork(artwork))).then((url) => {
     if (!url || mine !== loadingGeneration) return;
-    posterImage.onload = () => posterImage.classList.add("ready");
+    posterImage.onload = () => {
+      posterImage.classList.toggle("wide", posterImage.naturalWidth > posterImage.naturalHeight);
+      posterImage.classList.add("ready");
+    };
     posterImage.src = url;
   }, () => {});
 }

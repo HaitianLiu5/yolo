@@ -8,6 +8,7 @@ import { createLocalApp, createNodeApp, NODE_VERSION } from "./app.js";
 import { createFeed } from "./feed.js";
 import { createBonjour } from "./bonjour.js";
 import { createLan } from "./lan.js";
+import { createTailnet } from "./tailnet.js";
 import { listenLocal, localSocketPath } from "./local.js";
 import { createLogger, stampConsole } from "./log.js";
 import { createCommentStore } from "./comments.js";
@@ -96,6 +97,9 @@ const lan = createLan({ runtimeDir, media, env: process.env, logger });
 await lan.start();
 const lanStatus = lan.status();
 if (lanStatus.listening) console.log(`LAN media on ${lanStatus.origin} (${lanStatus.address})`);
+const tailnet = createTailnet({ runtimeDir, media, env: process.env, logger });
+await tailnet.start();
+if (tailnet.ready()) console.log(`Tailnet media on ${tailnet.origin()}`);
 const wan = createWan({ runtimeDir, media, secret: process.env.NODE_SECRET, env: process.env, logger });
 await wan.start();
 const wanStatus = wan.status();
@@ -126,7 +130,7 @@ const pluginManager = createPluginManager({ root: ROOT, env: process.env, runtim
 const ownerCodes = createOwnerCodes();
 const feed = createFeed({ sources: plugins.sources, dir: resolve(runtimeDir, ".media-cache", "feed"), logger });
 const app = createNodeApp({
-  secret: process.env.NODE_SECRET, plugins, media, lan, wan, ownerCodes, comments, logger, pluginManager,
+  secret: process.env.NODE_SECRET, plugins, media, lan, tailnet, wan, ownerCodes, comments, logger, pluginManager,
   metadataCacheDir: resolve(runtimeDir, ".media-cache", "metadata"),
   feed,
   metadataLanguage: process.env.YOLO_METADATA_LANGUAGE || "en",
@@ -155,7 +159,7 @@ async function stop(signal) {
   const timeout = new Promise((resolveTimeout) => setTimeout(resolveTimeout, SHUTDOWN_TIMEOUT_MS).unref());
   bonjour.close();
   feed.close();
-  await Promise.race([Promise.allSettled([lan.close(), wan.close(), media.close(), plugins.shutdown().then(() => egress.close())]), timeout]);
+  await Promise.race([Promise.allSettled([lan.close(), tailnet.close(), wan.close(), media.close(), plugins.shutdown().then(() => egress.close())]), timeout]);
   process.exit(0);
 }
 process.once("SIGTERM", () => void stop("SIGTERM"));

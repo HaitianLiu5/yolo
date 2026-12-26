@@ -154,7 +154,7 @@ export function createV1App({ getContext, issueRealtimeTicket, log = (record) =>
       // false: that cap is for this stream only, and the Hub keeps it for the
       // path only when a report's health.rate says it worked.
       keepRate: input.keepRate !== false,
-      // The media path the device takes now ("lan", "wan", or "relay"; null
+      // The media path the device takes now ("lan", "tailnet", "wan", or "relay"; null
       // for none); absent to let the Hub use its last `network` report.
       network: input.network,
       // A named screen someone else is using is refused with screen_busy

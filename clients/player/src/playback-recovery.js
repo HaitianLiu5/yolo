@@ -98,13 +98,15 @@ export function planRetry({ position, duration, isLive = false, sessionId = null
 // `maxVideoKbps` is the device's adaptive-quality cap (quality.js): a number,
 // null for none, or undefined to leave it to what Yolo remembers. It is for
 // this stream (`keepRate: false`): where later streams start is what the
-// reports' `health.rate` says, once a rate has worked.
+// reports' `health.rate` says, once a rate has worked, or the owner's own
+// choice (`keepRate: true`).
 export function buildFreshPlaybackSessionRequest(request, startTime, {
   autoplay = true,
   recovery = true,
   reason,
   deviceId = null,
   maxVideoKbps = undefined,
+  keepRate = false,
 } = {}) {
   const source = request?.meta?.source;
   if (!source) return null;
@@ -117,7 +119,7 @@ export function buildFreshPlaybackSessionRequest(request, startTime, {
       autoplay,
       ...(request.meta.sessionId ? { sessionId: request.meta.sessionId } : {}),
       ...(deviceId ? { deviceId } : {}),
-      ...(maxVideoKbps !== undefined ? { maxVideoKbps, keepRate: false } : {}),
+      ...(maxVideoKbps !== undefined ? { maxVideoKbps, ...(keepRate ? {} : { keepRate: false }) } : {}),
     },
   };
 }

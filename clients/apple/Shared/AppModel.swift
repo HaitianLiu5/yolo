@@ -21,6 +21,9 @@ final class AppModel {
     case pairing(ServerAddress)
     case updateClient(ServerAddress)
     case updateServer(ServerAddress)
+    /// Paired, while the server's protocols are checked: the app shows its
+    /// tabs already, the home as skeletons.
+    case resuming
     case ready
   }
 
@@ -79,6 +82,7 @@ final class AppModel {
   private(set) var shareLink: URL?
   private var shareHide: Task<Void, Never>?
   var playError: String?
+  @ObservationIgnored private var localSeekID: UUID?
   /// What agents placed on this screen (Agent Note 2026-10-21-agent-canvas),
   /// drawn as of `canvasNow`, which moves when the next object expires.
   private(set) var canvas = Canvas()
@@ -141,6 +145,7 @@ final class AppModel {
     }
     #endif
     if let paired = store.load() {
+      screen = .resuming
       Task { await resume(paired) }
     } else {
       findServer()
@@ -409,14 +414,24 @@ final class AppModel {
   /// The owner sought with the app's own controls; a position the stream
   /// cannot reach takes a new stream there.
   func seekHere(to position: Double) {
-    guard player.current != nil else { return }
-    if !player.ownerSeek(to: position) {
-      ownActions?.note(.seek)
-      Task { await requestStream(at: position) }
+    guard let session = player.sessionId else { return }
+    let autoplay = player.isPlaying
+    let seekID = UUID()
+    localSeekID = seekID
+    ownActions?.note(.seek)
+    player.ownerSeek(to: position) { [weak self] in
+      Task { @MainActor in
+        guard let self, self.localSeekID == seekID, self.player.sessionId == session else { return }
+        if !(await self.rebuild(at: position, reason: "seek", autoplay: autoplay)),
+           self.localSeekID == seekID, self.player.sessionId == session {
+          self.playError = t("Yolo could not skip there")
+        }
+      }
     }
   }
 
   private func seek(to position: Double) {
+    localSeekID = nil
     if !player.seek(to: position) { Task { await requestStream(at: position) } }
   }
 
@@ -489,19 +504,20 @@ final class AppModel {
 
   /// Asks for a new stream of what plays, in place of the one on screen,
   /// with the device's bitrate cap once a stream told it (as the player's
-  /// `requestCap()`); `cap` overrides it for a quality change.
-  private func rebuild(at position: Double, reason: String, cap: Int?? = nil, network: MediaPath?? = nil) async -> Bool {
+  /// `requestCap()`); `cap` overrides it for a quality change. A rate named
+  /// is for this stream alone (`keepRate: false`), as the player's requests
+  /// say; where later streams start is what the reports' `health.rate`
+  /// keeps, or the owner's own choice (`keepRate`).
+  private func rebuild(at position: Double, reason: String, cap: Int?? = nil, keepRate: Bool = false, network: MediaPath?? = nil, autoplay: Bool? = nil) async -> Bool {
     guard let paired, let load = player.current, let source = load.item?["source"] else { return false }
     var body: [String: JSONValue] = [
-      "source": source, "startTime": .number(position), "reason": .string(reason), "autoplay": .bool(player.isPlaying || load.autoplay && reason == "recovery"),
+      "source": source, "startTime": .number(position), "reason": .string(reason), "autoplay": .bool(autoplay ?? (player.isPlaying || load.autoplay && reason == "recovery")),
       "sessionId": .string(load.stream.sessionId), "deviceId": (deviceId ?? paired.credential.deviceId).map { .string($0) } ?? .null,
       "network": (network ?? mediaPath?.path).map { .string($0.rawValue) } ?? .null,
     ]
     if let max = cap ?? quality.requestCap {
       body["maxVideoKbps"] = max.map { .number(Double($0)) } ?? .null
-      // A rate named for this stream is for it alone; where later streams
-      // start is what the reports' `health.rate` keeps, or the owner's choice.
-      if quality.chosen == nil { body["keepRate"] = .bool(false) }
+      if !keepRate { body["keepRate"] = false }
     }
     do {
       try await APIClient(address: paired.address, credential: paired.credential).play(.object(body))
@@ -516,10 +532,10 @@ final class AppModel {
     return Double(elapsed.components.seconds) + Double(elapsed.components.attoseconds) / 1e18
   }
 
-  /// A quality measurement: a step down is a new stream at the same
-  /// position (`reason: "quality"`), and the old one plays until it comes;
-  /// a step up only becomes where the next stream starts, since a new
-  /// stream would throw the buffer away (Agent Note 2026-10-11-adaptive-quality).
+  /// A quality measurement: a step down, or a step far up, is a new stream
+  /// at the same position (`reason: "quality"`), and the old one plays until
+  /// it comes; any other step up only becomes where the next stream starts
+  /// (Agent Note 2026-10-11-adaptive-quality).
   private func sampled(_ sample: QualityController.Sample) {
     switch quality.observe(sample, now: seconds) {
     case .change(let cap):
@@ -545,7 +561,7 @@ final class AppModel {
     chosenQuality = cap
     guard let cap, player.current != nil else { return }
     Task {
-      if !(await rebuild(at: player.position, reason: "quality", cap: .some(cap))) { playError = t("Yolo could not change the quality") }
+      if !(await rebuild(at: player.position, reason: "quality", cap: .some(cap), keepRate: true)) { playError = t("Yolo could not change the quality") }
     }
   }
 
@@ -1025,6 +1041,7 @@ final class AppModel {
     guard let choice = mediaPath else { return "—" }
     return switch choice.path {
     case .lan: t("Home network")
+    case .tailnet: t("Tailscale")
     case .wan: t("Remote direct play")
     case .relay: t("Relay")
     case nil: t("None")

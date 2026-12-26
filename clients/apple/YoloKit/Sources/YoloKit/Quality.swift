@@ -4,12 +4,12 @@ import Foundation
 /// player's `quality.js`: the screen lowers its video bitrate cap when the
 /// connection cannot carry the stream, and raises it again, one rung at a
 /// time, once it comfortably can. A step down is a new stream now
-/// (`reason: "quality"`, `maxVideoKbps`); a step up never replaces the
-/// stream that plays and its buffer, it is where the screen's next stream
-/// on that media path starts (`health.rate`), as a step down's rate is once
-/// it has played 90 seconds without a stall. The Hub keeps either for this
-/// device and path. The rules and their numbers are the player's
-/// `QUALITY_POLICY`; a change to one changes the other.
+/// (`reason: "quality"`, `maxVideoKbps`), and so is a step up on a stream
+/// far below what the link carries; any other step up is where the screen's
+/// next stream on that media path starts (`health.rate`). A step's rate,
+/// down or far up, is kept only once it has played 90 seconds without a
+/// stall. The rules and their numbers are the player's `QUALITY_POLICY`; a
+/// change to one changes the other.
 public struct QualityController: Sendable {
   public static let ladder: [Int] = [400, 700, 1000, 1500, 2200, 3000, 4000, 6000, 9000, 13000]
   static let requiredHeadroom = 1.15
@@ -21,12 +21,19 @@ public struct QualityController: Sendable {
   static let healthyBuffer = 30.0
   static let upHeadroom = 1.6
   static let upSustain = 90.0
-  static let keepDownAfter = 90.0
-  static let steadyGap = 5.0
   static let upMinAfterDown = 120.0
   static let upMaxSustain = 900.0
   static let oscillationWindow = 300.0
   static let penaltyReset = 1800.0
+  /// The eager step up (`quality.js`'s `eager*` policy).
+  static let eagerSustain = 10.0
+  static let eagerBuffer = 8.0
+  static let eagerMinGain = 2.0
+  static let eagerFilledShare = 0.4
+  static let eagerPerItem = 2
+  static let eagerAfterDown = 600.0
+  static let keepAfter = 90.0
+  static let steadyGap = 5.0
   static let minSamples = 2
   static let upMinSamples = 3
   static let defaultAudioKbps = 128.0
@@ -68,10 +75,11 @@ public struct QualityController: Sendable {
 
   public enum Decision: Sendable, Equatable {
     case keep
-    /// A step down: ask for a new stream with this cap now.
+    /// Ask for a new stream with this cap now, for this stream alone
+    /// (`keepRate: false`): a step down, or a step far up.
     case change(maxVideoKbps: Int?)
-    /// A rate kept for the next stream on this path, a step up or a step
-    /// down that has worked; nil lifts the cap.
+    /// A rate kept for the next stream on this path: a step up, or a step
+    /// that has worked; nil lifts the cap.
     case kept(maxVideoKbps: Int?)
   }
 
@@ -95,12 +103,17 @@ public struct QualityController: Sendable {
   private var comfortableSince: Double?
   private var lastDownAt: Double?
   private var lastUpAt: Double?
-  private var sustain = upSustain
-  /// The cap is a step down's that has not worked yet: this item plays at
-  /// it, and it is kept for the next stream only once it has.
+  /// The least throughput while headroom lasts, for the rung to take.
+  private var comfortableKbps = Double.infinity
+  private var eagerSince: Double?
+  private var eagerKbps = Double.infinity
+  private var eagerSteps = 0
+  /// A step, down or eagerly up, has not worked yet: this item plays at it,
+  /// and it is kept for the next stream only once it has played steadily.
   private var trial = false
   private var steadySince = 0.0
   private var observedAt = 0.0
+  private var sustain = upSustain
   private var pending: (at: Double, down: Bool, from: Double?)?
 
   /// The owner's own cap, which adaptive quality leaves alone until the
@@ -151,16 +164,22 @@ public struct QualityController: Sendable {
   /// A new stream's `limits` and `profile`, and the media path it came by
   /// (`lan`, `wan`, `relay`), at `now` (seconds).
   public mutating func load(limits: JSONValue?, profile: JSONValue?, isLive: Bool, item: String?, path: String? = nil, now: Double) {
-    let capBefore = cap
     let sameItem = item == self.item
-    if !sameItem { floor = nil }
-    let steppedDown = pending?.down == true
+    if !sameItem {
+      floor = nil
+      eagerSteps = 0
+    }
+    let capBefore = cap
     var nothingLower = false
-    if steppedDown, let from = pending?.from, let video = profile?["videoKbps"]?.number, video >= from * 0.95 {
+    eagerSince = nil
+    eagerKbps = .infinity
+    comfortableKbps = .infinity
+    if let pending, pending.down, let from = pending.from, let video = profile?["videoKbps"]?.number, video >= from * 0.95 {
       // The step down gave no lower bitrate: no point asking again on this item.
       floor = video
       nothingLower = true
     }
+    let stepped = pending
     self.item = item
     self.path = ["lan", "wan", "relay"].contains(path) ? path : nil
     pending = nil
@@ -174,9 +193,13 @@ public struct QualityController: Sendable {
     audioKbps = profile?["audioKbps"]?.number ?? Self.defaultAudioKbps
     live = isLive
     startedAt = now
-    // A step down's stream tries its rate, and so does a new stream of the
-    // item at that rate (a seek's, a recovery's).
-    trial = chosen == nil && sameItem && cap != nil && (steppedDown ? !nothingLower : trial && cap == capBefore)
+    // A step's stream tries its rate, and so does a new stream of the item at
+    // that rate (a seek's, a recovery's).
+    if let stepped {
+      trial = sameItem && (stepped.down ? cap != nil && !nothingLower : true)
+    } else {
+      trial = sameItem && trial && cap != nil && cap == capBefore
+    }
     steadySince = now
     observedAt = now
     insufficientSince = nil
@@ -202,8 +225,8 @@ public struct QualityController: Sendable {
       comfortableSince = nil
       return .keep
     }
-    // No download finished for a while and none in flight: the estimate
-    // says nothing about the link now.
+    // No download finished for a while and none in flight: the estimate says
+    // nothing about the link now.
     let stale = sample.sampleAge.map { $0 > Self.staleSample && !sample.downloading } ?? false
     if let lastDownAt, now - lastDownAt > Self.penaltyReset { sustain = Self.upSustain }
     let speed = max(1, sample.rate)
@@ -211,7 +234,7 @@ public struct QualityController: Sendable {
     // Down: a new stream now, never for a stream that adapts by itself, a
     // live one, or one whose bitrate is unknown.
     bufferingSince = sample.buffering ? (bufferingSince ?? now) : nil
-    let insufficient = !live && !stale && video > 0 && !sample.adaptive && sample.sampleCount >= Self.minSamples && sample.throughputKbps > 0
+    let insufficient = !live && video > 0 && !sample.adaptive && !stale && sample.sampleCount >= Self.minSamples && sample.throughputKbps > 0
       && sample.throughputKbps < (video + audioKbps) * speed * Self.requiredHeadroom
       && (sample.buffering || sample.bufferedAhead < Self.lowBuffer)
     insufficientSince = insufficient ? (insufficientSince ?? now) : nil
@@ -230,37 +253,70 @@ public struct QualityController: Sendable {
       }
     }
 
-    // A step down that worked: kept for the next stream.
-    if trial && now - steadySince >= Self.keepDownAfter {
+    // A step, down or far up, that worked: kept for the next stream.
+    if trial, now - steadySince >= Self.keepAfter {
       trial = false
       next = .some(cap)
       return .kept(maxVideoKbps: cap)
     }
 
-    // Up: kept for the next stream, which a rebuild now would throw the
-    // buffer away for.
+    // Up now: a stream far below what the link carries.
+    if let cap, !live, !stale, video > 0, !sample.adaptive, !sample.buffering, sample.sampleCount >= Self.upMinSamples, sample.bufferedAhead >= Self.eagerBuffer,
+       video >= Double(cap) * Self.eagerFilledShare, eagerSteps < Self.eagerPerItem,
+       lastDownAt.map({ now - $0 >= Self.eagerAfterDown }) ?? true {
+      eagerKbps = min(eagerKbps, sample.throughputKbps)
+      if let leap = carried(above: cap, throughput: eagerKbps, speed: speed), leap.kbps >= Double(cap) * Self.eagerMinGain {
+        let since = eagerSince ?? now
+        eagerSince = since
+        if now - since >= Self.eagerSustain {
+          eagerSteps += 1
+          lastUpAt = now
+          next = nil
+          pending = (now, false, video)
+          return .change(maxVideoKbps: leap.cap)
+        }
+      } else {
+        eagerSince = nil
+        eagerKbps = .infinity
+      }
+    } else {
+      eagerSince = nil
+      eagerKbps = .infinity
+    }
+
+    // Up: kept for the next stream.
     guard let current = startCap else { return .keep }
-    // Past the ladder, or at the node's ceiling: no device cap at all.
-    let higher = Self.ladder.first { $0 > current }
-    let top = ceiling.flatMap { $0 > 0 ? $0 : nil }
-    let target: Int? = higher.flatMap { rung in top.map { Double(rung) >= $0 } ?? false ? nil : rung }
-    let need = (target.map(Double.init) ?? top ?? max(Double(current) * 1.5, Double(Self.ladder[Self.ladder.count - 1]))) + audioKbps
     let comfortable = !stale && sample.sampleCount >= Self.upMinSamples && !sample.buffering && (live || sample.bufferedAhead >= Self.healthyBuffer)
-      && sample.throughputKbps >= need * speed * Self.upHeadroom
+      && carried(above: current, throughput: sample.throughputKbps, speed: speed) != nil
     guard comfortable else {
       comfortableSince = nil
+      comfortableKbps = .infinity
       return .keep
     }
+    comfortableKbps = min(comfortableKbps, sample.throughputKbps)
     let since = comfortableSince ?? now
     comfortableSince = since
     let held = now - since >= sustain && now - startedAt >= sustain
     let afterDown = lastDownAt.map { now - $0 >= Self.upMinAfterDown } ?? true
-    guard held && afterDown else { return .keep }
+    guard held && afterDown, let step = carried(above: current, throughput: comfortableKbps, speed: speed) else { return .keep }
+    comfortableKbps = .infinity
     lastUpAt = now
-    trial = false
-    next = .some(target)
+    next = .some(step.cap)
     comfortableSince = nil
-    return .kept(maxVideoKbps: target)
+    return .kept(maxVideoKbps: step.cap)
+  }
+
+  /// The highest rate above `current` that the throughput carries
+  /// comfortably. Past the ladder, or at the node's ceiling, it is no device
+  /// cap at all (`cap` nil).
+  private func carried(above current: Int, throughput: Double, speed: Double) -> (cap: Int?, kbps: Double)? {
+    let top = ceiling.flatMap { $0 > 0 ? $0 : nil }
+    let last = Double(Self.ladder[Self.ladder.count - 1])
+    var steps: [(cap: Int?, kbps: Double)] = Self.ladder
+      .filter { rung in rung > current && (top.map { Double(rung) < $0 } ?? true) }
+      .map { ($0, Double($0)) }
+    steps.append((nil, top ?? max(Double(current) * 1.5, last)))
+    return steps.last { throughput >= ($0.kbps + audioKbps) * speed * Self.upHeadroom }
   }
 
   private func downTarget(_ sample: Sample, video: Double, speed: Double) -> Int? {

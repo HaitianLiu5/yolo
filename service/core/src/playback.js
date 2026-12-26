@@ -6,10 +6,10 @@ export const CONTROL_ACTIONS = Object.freeze(["pause", "resume", "stop", "next",
 export const LOAD_REASONS = Object.freeze(["play", "recovery", "seek", "quality", "transfer", "tracks"]);
 // How a device reaches the node's media, in the order a device tries them
 // (Agent Note 2026-10-13-media-off-the-worker): `lan` from the node's LAN
-// listener on the home network, `wan` from its remote listener through the
-// router, and `relay` through the control plane's /m/* passthrough and the
+// listener on the home network, `tailnet` from its listener on the owner's
+// Tailscale network, `wan` from its remote listener through the router, and `relay` through the control plane's /m/* passthrough and the
 // tunnel, the fallback unless the owner turned it off.
-export const MEDIA_PATHS = Object.freeze(["lan", "wan", "relay"]);
+export const MEDIA_PATHS = Object.freeze(["lan", "tailnet", "wan", "relay"]);
 
 // The owner's relay modes: `auto` (the default) takes the relay only when
 // no direct path works for a screen, `on` allows it as a path of its own,

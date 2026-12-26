@@ -1,11 +1,11 @@
 import { readStored, writeStored } from "./stored.js";
 
 // This screen's media path (Agent Note 2026-10-13-media-off-the-worker). The
-// Hub's welcome lists the node's listeners a device may use (`lan`, `wan`)
-// and the owner's mode for the relay through the Worker: `auto` (the
+// Hub's welcome lists the node's listeners a device may use (`lan`, `tailnet`,
+// `wan`) and the owner's mode for the relay through the Worker: `auto` (the
 // default) and `on` allow it, as the last path, and `off` never. The screen
 // probes every listener at once and takes the first path that answers in
-// the order lan, wan, relay, waiting for a higher path only until its
+// the order lan, tailnet, wan, relay, waiting for a higher path only until its
 // probe's timeout, so the relay carries media only when no direct path
 // works; it tells the Hub (`network`), and its own stream requests name the
 // path, so the node prepares the next stream there.
@@ -19,6 +19,10 @@ import { readStored, writeStored } from "./stored.js";
 //   up to PROMPT_PROBE_TIMEOUT_MS for the answer while plays take the next
 //   path; a browser without that permission (Safari) probes with no prompt.
 //   No probe fetches while the permission is denied.
+// - `tailnet` is the node's Tailscale address
+//   (Agent Note 2026-12-26-tailnet-direct-play), which only the owner's
+//   devices on the same tailnet reach. The browser counts it as the local
+//   network, so it follows the same switch and permission as `lan`.
 // - `wan` resolves to a public address: no permission and no switch.
 //   Without a domain it is the home's public address itself, and a screen
 //   at home reaches it only where the router loops back to its own address
@@ -46,10 +50,14 @@ import { readStored, writeStored } from "./stored.js";
 //   permission), `media_path` for each change of path with every probe's
 //   outcome, and `media_path_fallback` for each move down.
 
-export const PATH_ORDER = Object.freeze(["lan", "wan", "relay"]);
+export const PATH_ORDER = Object.freeze(["lan", "tailnet", "wan", "relay"]);
 const RELAY_MODES = Object.freeze(["auto", "on", "off"]);
 const LAN_CHOICE_KEY = "yolo.lan";
-export const PROBE_TIMEOUT_MS = Object.freeze({ lan: 2_000, wan: 5_000 });
+export const PROBE_TIMEOUT_MS = Object.freeze({ lan: 2_000, tailnet: 4_000, wan: 5_000 });
+/** The paths straight from the node, best first. */
+export const DIRECT_PATHS = Object.freeze(PATH_ORDER.filter((path) => path !== "relay"));
+// The paths the browser counts as the local network: one switch, one permission.
+const LOCAL_PATHS = new Set(["lan", "tailnet"]);
 // A LAN probe the browser's permission prompt may hold waits this long for
 // the answer: the owner's own, or any while the permission is to be asked.
 export const PROMPT_PROBE_TIMEOUT_MS = 60_000;
@@ -84,10 +92,10 @@ const hairpinOf = (outcome) => (outcome === "ok" ? "ok" : outcome === "timeout" 
 export function probeFailure(error, { path = "lan", permission, notAfter, now }) {
   if (error?.name === "TimeoutError" || error?.name === "AbortError") return "timeout";
   if (notAfter && notAfter <= now) return "certificate";
-  if (path !== "lan") return "failed";
+  if (!LOCAL_PATHS.has(path)) return "failed";
   if (permission === "denied") return "permission_denied";
   if (permission === "prompt") return "permission_prompt";
-  return "dns_rebinding";
+  return path === "lan" ? "dns_rebinding" : "failed";
 }
 
 /**
@@ -112,7 +120,7 @@ export function createMediaPaths({
 }) {
   let choice = readStored(LAN_CHOICE_KEY);
   // The welcome's listeners and relay mode; null until the first welcome.
-  let listeners = { lan: null, wan: null };
+  let listeners = { lan: null, tailnet: null, wan: null };
   let relayMode = "auto";
   let relay = true;
   // False on an instance without a domain: no LAN path can exist.
@@ -120,7 +128,7 @@ export function createMediaPaths({
   let current = null;
   let decided = false;
   // The latest probe of each listener, and the paths that failed since.
-  const probes = { lan: null, wan: null };
+  const probes = { lan: null, tailnet: null, wan: null };
   const failed = new Set();
   let lastPermission = null;
   let round = null;
@@ -162,8 +170,9 @@ export function createMediaPaths({
   async function probeOne(path, trigger, { owner }) {
     const target = listeners[path];
     const startedAt = now();
+    const local = LOCAL_PATHS.has(path);
     let outcome;
-    if (path === "lan") {
+    if (local) {
       lastPermission = await permission();
       if (!owner && lastPermission === "denied") outcome = "permission_denied";
     }
@@ -171,18 +180,18 @@ export function createMediaPaths({
       try {
         const response = await fetchImpl(`${target.origin}/edge/probe`, {
           cache: "no-store", credentials: "omit", mode: "cors",
-          signal: AbortSignal.timeout(path === "lan" && (owner || lastPermission === "prompt") ? PROMPT_PROBE_TIMEOUT_MS : PROBE_TIMEOUT_MS[path]),
+          signal: AbortSignal.timeout(local && (owner || lastPermission === "prompt") ? PROMPT_PROBE_TIMEOUT_MS : PROBE_TIMEOUT_MS[path]),
         });
         const body = response.ok ? await response.json().catch(() => null) : null;
         outcome = body?.ok === true ? "ok" : `http_${response.status}`;
       } catch (error) {
-        if (path === "lan") lastPermission = await permission();
+        if (local) lastPermission = await permission();
         outcome = probeFailure(error, { path, permission: lastPermission, notAfter: target.notAfter, now: now() });
       }
     }
     if (listeners[path]?.origin !== target.origin) return null;
     const home = path === "wan" && target.home === true;
-    probes[path] = { outcome, trigger, at: now(), elapsedMs: now() - startedAt, permission: path === "lan" ? lastPermission : null, hairpin: home ? hairpinOf(outcome) : null };
+    probes[path] = { outcome, trigger, at: now(), elapsedMs: now() - startedAt, permission: local ? lastPermission : null, hairpin: home ? hairpinOf(outcome) : null };
     emit("media_probe", {
       path, outcome, trigger, elapsedMs: probes[path].elapsedMs, permission: probes[path].permission, host: new URL(target.origin).host,
       ...(home ? { home: true, hairpin: probes[path].hairpin } : {}),
@@ -192,7 +201,7 @@ export function createMediaPaths({
 
   // This screen's network, as far as a page can tell: the listeners it was
   // given and whether the welcome placed it at the home's own address.
-  const networkKey = () => [listeners.wan?.home ? "home" : "away", listeners.lan?.origin ?? "-", listeners.wan?.origin ?? "-"].join(" ");
+  const networkKey = () => [listeners.wan?.home ? "home" : "away", listeners.lan?.origin ?? "-", ...(listeners.tailnet ? [listeners.tailnet.origin] : []), listeners.wan?.origin ?? "-"].join(" ");
 
   function lastPaths() {
     try {
@@ -214,28 +223,28 @@ export function createMediaPaths({
   // `state` collects each probe's answer as it comes, for interim().
   async function runRound(trigger, { owner }, state) {
     failed.clear();
-    const lanOn = Boolean(listeners.lan) && (owner || lanWanted());
-    if (listeners.lan && !lanOn) {
+    const localOn = owner || lanWanted();
+    if (!localOn && (listeners.lan || listeners.tailnet)) {
       lastPermission = await permission();
-      probes.lan = { outcome: "off", trigger, at: now(), elapsedMs: 0, permission: lastPermission };
+      for (const path of LOCAL_PATHS) if (listeners[path]) probes[path] = { outcome: "off", trigger, at: now(), elapsedMs: 0, permission: lastPermission };
     }
     const answered = (path) => (outcome) => {
       state.answered[path] = outcome;
       return outcome;
     };
-    const started = {
-      lan: lanOn ? probeOne("lan", trigger, { owner }).then(answered("lan")) : null,
-      wan: listeners.wan ? probeOne("wan", trigger, { owner: false }).then(answered("wan")) : null,
-    };
+    const started = Object.fromEntries(DIRECT_PATHS.map((path) => {
+      const local = LOCAL_PATHS.has(path);
+      return [path, listeners[path] && (!local || localOn) ? probeOne(path, trigger, { owner: local && owner }).then(answered(path)) : null];
+    }));
     let chosen = null;
-    for (const path of ["lan", "wan"]) {
+    for (const path of DIRECT_PATHS) {
       if (started[path] && (await started[path]) === "ok") {
         chosen = path;
         break;
       }
     }
     if (!chosen && relay) chosen = "relay";
-    if (started.lan || started.wan) remember(chosen);
+    if (Object.values(started).some(Boolean)) remember(chosen);
     if (pending === state) pending = null;
     settle(chosen, "probe", { announce: trigger === "welcome" });
     // The rest finish for telemetry and the settings sheet.
@@ -245,7 +254,7 @@ export function createMediaPaths({
   // Until the round chooses: the best path that answered so far, else the
   // relay. The round's own choice is what the Hub hears.
   function interim(state) {
-    const path = ["lan", "wan"].find((candidate) => state.answered[candidate] === "ok") ?? "relay";
+    const path = DIRECT_PATHS.find((candidate) => state.answered[candidate] === "ok") ?? "relay";
     if (path === current) return;
     emit("media_path", { path, from: current, reason: "probe_wait", probes: { ...state.answered } });
     current = path;
@@ -256,7 +265,7 @@ export function createMediaPaths({
   function readyForPlay(state, done) {
     const whole = done.catch(() => {});
     const known = state.known;
-    if (!relay || ((known === "lan" || known === "wan") && listeners[known] && !(known === "lan" && !lanWanted()))) return whole;
+    if (!relay || (DIRECT_PATHS.includes(known) && listeners[known] && (!LOCAL_PATHS.has(known) || lanWanted()))) return whole;
     return new Promise((resolve) => {
       let timer = null;
       const cut = () => {
@@ -295,7 +304,7 @@ export function createMediaPaths({
   }
 
   return {
-    /** The path the next stream should take: "lan", "wan", "relay", or null for none. */
+    /** The path the next stream should take: "lan", "tailnet", "wan", "relay", or null for none. */
     network: () => current,
 
     /** Resolves once a play may ask for its stream: see readyForPlay(). */
@@ -307,13 +316,13 @@ export function createMediaPaths({
     // boolean from before the modes, is not read.
     setPaths(welcome = {}, trigger = "welcome") {
       const media = welcome.media ?? { paths: [] };
-      const next = { lan: null, wan: null };
+      const next = { lan: null, tailnet: null, wan: null };
       for (const entry of media.paths || []) {
-        if ((entry.path === "lan" || entry.path === "wan") && typeof entry.origin === "string") {
+        if (DIRECT_PATHS.includes(entry.path) && typeof entry.origin === "string") {
           next[entry.path] = { origin: entry.origin, notAfter: Number(entry.notAfter) || null, home: entry.path === "wan" && entry.home === true };
         }
       }
-      for (const path of ["lan", "wan"]) if (next[path]?.origin !== listeners[path]?.origin) probes[path] = null;
+      for (const path of DIRECT_PATHS) if (next[path]?.origin !== listeners[path]?.origin) probes[path] = null;
       listeners = next;
       relayMode = RELAY_MODES.includes(media.relayMode) ? media.relayMode : "auto";
       relay = relayMode !== "off";
