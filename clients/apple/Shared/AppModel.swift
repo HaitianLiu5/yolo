@@ -21,6 +21,9 @@ final class AppModel {
     case pairing(ServerAddress)
     case updateClient(ServerAddress)
     case updateServer(ServerAddress)
+    /// Paired, while the server's protocols are checked: the app shows its
+    /// tabs already, the home as skeletons.
+    case resuming
     case ready
   }
 
@@ -142,6 +145,7 @@ final class AppModel {
     }
     #endif
     if let paired = store.load() {
+      screen = .resuming
       Task { await resume(paired) }
     } else {
       findServer()
