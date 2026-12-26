@@ -3,7 +3,7 @@ import { state } from "./state.js";
 import { PlaybackGeneration } from "./playback-generation.js";
 import {
   showControls, updateTimeDisplay, updateProgress, updatePlayButton,
-  updateVolumeButton, showBuffering, hideBuffering, isDraggingProgress,
+  updateVolumeButton, showBuffering, hideBuffering, isDraggingProgress, closeMenus,
   setSeekTransitionPending, setMediaTitle, mediaTitleText, showTapForSound, updateSpeedUI,
 } from "./controls.js";
 import { holdSpeed, MIN_SPEED, speedLimits } from "./playback-speed.js";
@@ -17,6 +17,7 @@ import { t } from "./i18n.js";
 import { navigate } from "./router.js";
 import { MediabunnyPlayer } from "./engine/mediabunny-player.js";
 import { NativeVideoPlayer } from "./engine/native-video-player.js";
+import { initPlayerMenu } from "./player-menu.js";
 import { attachPictureControls, detachPictureControls, exitPictureModes } from "./picture-controls.js";
 import { advanceAfterEnd, endedMessage, paintUpNext } from "./up-next.js";
 import {
@@ -41,7 +42,7 @@ import {
   confirmRecovery, forgetLostLoads, forgetStream, initStreamRecovery, rebuildKept, recordStream, recover, recoveryScheduled, rejoinBuilt,
   replacedStream, requestNewStream, restoreStream, retryPlayback, streamRequest,
 } from "./stream-recovery.js";
-import { initQualityMonitor, lastQualitySample, quality, qualityChangePending, startQualityMonitor, stopQualityMonitor } from "./quality-monitor.js";
+import { chooseQuality, initQualityMonitor, lastQualitySample, quality, qualityChangePending, startQualityMonitor, stopQualityMonitor } from "./quality-monitor.js";
 import {
   forgetFinished, forgetLeft, forgetPausedHere, leftStream, noteFinished, noteHeard, noteLeft, notePausedHere,
 } from "./unheard.js";
@@ -854,9 +855,6 @@ const container = document.getElementById("player-container");
 const overlay = document.getElementById("overlay");
 const controlsLayer = document.getElementById("controls");
 const centerPlayButton = document.getElementById("btn-center-play");
-const subsPanel = document.getElementById("subs-panel");
-const audioPanel = document.getElementById("audio-panel");
-const speedPanel = document.getElementById("speed-panel");
 
 telemetry.init({
   position: () => getReportedCurrentTime(),
@@ -868,10 +866,9 @@ telemetry.init({
 
 // --- Danmaku (Agent Note 2026-10-13-danmaku) ---------------------------
 
-// This screen's settings, which the settings sheet and the Hub's `danmaku`
-// message change too.
+// This screen's settings, which the gear's menu and the Hub's `danmaku`
+// message change.
 export const danmakuSettings = createDanmakuSettings();
-const danmakuButton = document.getElementById("btn-danmaku");
 export const danmaku = createDanmaku({
   canvas: document.getElementById("danmaku-layer"),
   playerContainer: container,
@@ -880,23 +877,18 @@ export const danmaku = createDanmaku({
   getTime: () => (state.player && !state.isLive ? state.player.getCurrentTime() : null),
   getRate: () => (state.player && state.isPlaying ? playbackRate() : 0),
   settings: danmakuSettings,
-  onAvailability: () => updateDanmakuButton(),
+  onAvailability: () => playerMenu.danmakuChanged(),
 });
 
-// The quick toggle, shown while the item has comments.
-function updateDanmakuButton() {
-  const on = danmakuSettings.get().enabled;
-  danmakuButton.classList.toggle("hidden", !danmaku.available);
-  danmakuButton.classList.toggle("active", on);
-  danmakuButton.setAttribute("aria-pressed", String(on));
-  danmakuButton.setAttribute("aria-label", on ? t("Hide danmaku") : t("Show danmaku"));
-}
-danmakuSettings.subscribe(updateDanmakuButton);
-danmakuButton.addEventListener("click", (event) => {
-  event.stopPropagation();
-  danmakuSettings.update({ enabled: !danmakuSettings.get().enabled });
-  showControls();
+// The gear's menu (player-menu.js).
+const playerMenu = initPlayerMenu({
+  quality,
+  chooseQuality,
+  danmakuSettings,
+  danmakuAvailable: () => danmaku.available,
+  homeNetworkHelps: () => state.streamNetwork === "relay" && !("share" in document.documentElement.dataset) && Boolean(mediaPaths?.status().origin),
 });
+export const openingPlayerMenu = () => playerMenu.opening();
 
 function setPlaybackControlsEnabled(enabled) {
   controlsLayer.inert = !enabled;
@@ -1133,9 +1125,7 @@ export async function play(url, title, meta = {}) {
     updateProgress(state.duration > 0 ? state.currentTime / state.duration : 0);
     updateSubsUI();
     updateSpeedUI();
-    subsPanel.classList.add("hidden");
-    audioPanel.classList.add("hidden");
-    speedPanel.classList.add("hidden");
+    closeMenus();
     setMediaTitle(title || "");
 
     setPlaybackControlsEnabled(true);
@@ -1292,9 +1282,7 @@ function clearPlayerScreen() {
   state.duration = 0;
   currentStream = null;
   lastUiPaintAt = 0;
-  subsPanel.classList.add("hidden");
-  audioPanel.classList.add("hidden");
-  speedPanel.classList.add("hidden");
+  closeMenus();
   speedHeld = false;
   updateAudioUI();
   updatePlayButton();
