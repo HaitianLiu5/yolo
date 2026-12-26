@@ -4,10 +4,10 @@ import SwiftUI
 import YoloKit
 
 /// The player, full screen in landscape, with the app's own controls over
-/// the picture: close, the picture's size, picture in picture, and the volume along
-/// the top; back and forward ten seconds and play or pause in the middle;
-/// the title, the timeline (played, buffered, the rest), what plays next,
-/// settings, and AirPlay along the bottom. A tap shows or hides them, and they hide
+/// the picture: close, the picture's size, and picture in picture along the
+/// top; back and forward ten seconds and play or pause in the middle;
+/// the title, the timeline (played, buffered, the rest), subtitles, what plays
+/// next, settings, and AirPlay along the bottom. A tap shows or hides them, and they hide
 /// themselves while it plays; a double tap on the left or right third skips
 /// ten seconds back or forward, a press and hold plays at 2× until it lets
 /// go, and a vertical swipe sets the brightness on the left half and the
@@ -29,12 +29,13 @@ struct PlayerScreen: View {
   /// What double-tapping a side of the picture skipped, shown on that side
   /// for a moment; taps in a row add up.
   @State private var skipped: (seconds: Int, at: Date)?
-  /// The hidden system volume slider the volume control and swipes set.
+  /// The hidden system volume slider swipes set.
   @State private var volume = SystemVolume()
   /// A vertical swipe in progress: brightness on the left half, volume on
   /// the right, with the level it started from.
   @State private var swipe: (kind: SwipeLevel, from: Double)?
-  /// What a swipe set, shown at the top while it moves and a moment after.
+  /// What a swipe or the volume buttons set, shown at the top while it moves
+  /// and a moment after.
   @State private var level: (kind: SwipeLevel, value: Double, at: Date)?
   /// A press and hold on the picture is on: at 2× (`player.speedHeld`), or
   /// at 2× or faster already, where it changes nothing.
@@ -46,6 +47,9 @@ struct PlayerScreen: View {
   /// menu and does nothing else.
   @State private var pressClosesMenu = false
 
+  /// Where the bottom controls begin, which the subtitles stay above.
+  @State private var controlsTop: CGFloat?
+
   private var player: Player { model.player }
   /// The height of every button and capsule over the picture, as Infuse's.
   static let control: CGFloat = 40
@@ -54,7 +58,8 @@ struct PlayerScreen: View {
     ZStack {
       Color.black.ignoresSafeArea()
       PictureView(surface: surface, player: player.player, caption: player.caption, danmaku: model.danmaku,
-                  time: { player.position }, fill: size == .fill)
+                  time: { player.position }, fill: size == .fill,
+                  controlsTop: shown && player.current != nil ? controlsTop : nil)
         // Fit keeps clear of the side with the camera but takes the whole
         // height, home indicator's strip included, as Infuse's does.
         .ignoresSafeArea(edges: size == .fit ? .vertical : .all)
@@ -129,7 +134,19 @@ struct PlayerScreen: View {
     .onChange(of: player.status) { _, status in if status == .playing { touched += 1 } }
     // Back in the app, the picture leaves its window for the player again.
     .onChange(of: scenePhase) { _, phase in if phase == .active { surface.stopPictureInPicture() } }
-    .onDisappear { holdEnded(lifted: false) }
+    .onDisappear {
+      holdEnded(lifted: false)
+      volume.follow(nil)
+    }
+    .onAppear {
+      // The hidden slider keeps the system's own volume bezel away, so the
+      // player shows what the buttons set.
+      volume.follow { value in
+        guard swipe == nil else { return }
+        show(.volume, Double(value))
+        fadeLevel()
+      }
+    }
   }
 
   private var controls: some View {
@@ -152,14 +169,13 @@ struct PlayerScreen: View {
           }
           .glassCapsule()
           Spacer()
-          VolumeControl(system: volume)
-            .glassCapsule()
         }
         Spacer()
         // The moment's picture takes this room while the owner scrubs.
         transport.opacity(scrubbing == nil ? 1 : 0)
         Spacer()
         bottom
+          .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { controlsTop = $0 }
       }
       .padding(.horizontal, 12)
       .padding(.top, 24)
@@ -215,20 +231,11 @@ struct PlayerScreen: View {
           .shadow(color: .black.opacity(0.4), radius: 4)
           Spacer(minLength: 16)
           HStack(spacing: 0) {
-            if model.danmaku.available {
-              let enabled = model.danmaku.settings.enabled
-              GlassIcon(systemImage: enabled ? "text.bubble.fill" : "text.bubble", label: enabled ? "Hide Danmaku" : "Show Danmaku") {
-                model.changeDanmaku(["enabled": .bool(!enabled)])
-                touched += 1
-              }
-            }
+            if !player.tracks.subtitles.isEmpty { SubtitlesMenu(model: model) }
             GlassIcon(systemImage: "list.bullet", label: "Up Next") {
               withAnimation { listing = true }
             }
-            SettingsMenu(model: model, touched: $touched)
-            if !model.moveTargets.isEmpty {
-              MoveMenu(model: model)
-            }
+            SettingsMenu(model: model)
             AirPlayButton().frame(width: PlayerScreen.control + 4, height: PlayerScreen.control)
           }
           .glassCapsule()
@@ -327,12 +334,20 @@ struct PlayerScreen: View {
     case .brightness: UIScreen.main.brightness = CGFloat(value)
     case .volume: volume.set(Float(value))
     }
-    withAnimation(.easeOut(duration: 0.15)) { level = (swipe.kind, value, Date()) }
+    show(swipe.kind, value)
+  }
+
+  private func show(_ kind: SwipeLevel, _ value: Double) {
+    withAnimation(.easeOut(duration: 0.15)) { level = (kind, value, Date()) }
   }
 
   private func swipeEnded() {
     guard swipe != nil else { return }
     swipe = nil
+    fadeLevel()
+  }
+
+  private func fadeLevel() {
     let at = level?.at
     Task {
       try? await Task.sleep(for: .seconds(0.8))
@@ -557,34 +572,37 @@ private struct UpNextPanel: View {
   }
 }
 
-/// Speed, quality, audio, and subtitles, as the gear's menu.
-/// "Move to": sends what plays here to another screen with its item,
-/// position, tracks, what follows, and queue; this screen pauses and the
-/// player closes once Yolo says it moved (Agent Note
-/// 2026-10-31-screen-sessions).
-private struct MoveMenu: View {
+/// The subtitles, one press away.
+private struct SubtitlesMenu: View {
   let model: AppModel
 
   var body: some View {
+    let tracks = model.player.tracks
     Menu {
-      Section("Move to") {
-        ForEach(model.moveTargets) { device in
-          Button(device.name) { model.move(to: device.id) }
-        }
+      Picker("Subtitles", selection: Binding(get: { tracks.selected.first ?? "" }, set: { id in
+        model.chooseSubtitles(id.isEmpty ? [] : [id])
+      })) {
+        Text("Off").tag("")
+        ForEach(tracks.subtitles, id: \.id) { track in Text(track.name ?? track.language ?? track.id).tag(track.id) }
       }
     } label: {
-      Image(systemName: "rectangle.portrait.and.arrow.right")
+      Image(systemName: tracks.selected.isEmpty ? "captions.bubble" : "captions.bubble.fill")
         .font(.system(size: 17))
         .foregroundStyle(.white)
         .frame(width: PlayerScreen.control + 4, height: PlayerScreen.control)
     }
-    .accessibilityLabel("Move to")
+    .menuOrder(.fixed)
+    .accessibilityLabel("Subtitles")
   }
 }
 
+/// The gear's menu, as the player's on the web: quality, speed, audio, and
+/// danmaku, then "Move to", which sends what plays here to another screen
+/// with its item, position, tracks, what follows, and queue; this screen
+/// pauses and the player closes once Yolo says it moved (Agent Note
+/// 2026-10-31-screen-sessions).
 private struct SettingsMenu: View {
   let model: AppModel
-  @Binding var touched: Int
 
   private static let speeds: [Float] = [0.5, 0.75, 1, 1.25, 1.5, 2]
 
@@ -613,6 +631,17 @@ private struct SettingsMenu: View {
     let tracks = model.player.tracks
     Menu {
       Menu {
+        Picker("Quality", selection: Binding(get: { QualityTag(model.chosenQuality) }, set: { model.chooseQuality($0.cap) })) {
+          Text("Auto").tag(QualityTag.auto)
+          Text("Highest").tag(QualityTag.capped(nil))
+          ForEach(model.qualityChoices.reversed(), id: \.self) { kbps in
+            Text(AppModel.rate(kbps)).tag(QualityTag.capped(kbps))
+          }
+        }
+      } label: {
+        Label(QualityTag(model.chosenQuality).name, systemImage: "slider.horizontal.3")
+      }
+      Menu {
         Picker("Playback Speed", selection: Binding(get: { model.player.player.defaultRate }, set: { rate in
           model.player.player.defaultRate = rate
           if model.player.isPlaying { model.player.player.rate = rate }
@@ -624,20 +653,6 @@ private struct SettingsMenu: View {
       } label: {
         Label("Playback Speed", systemImage: "gauge.with.dots.needle.33percent")
       }
-      Menu {
-        Picker("Quality", selection: Binding(get: { QualityTag(model.chosenQuality) }, set: { model.chooseQuality($0.cap) })) {
-          Text("Auto").tag(QualityTag.auto)
-          Text("Highest").tag(QualityTag.capped(nil))
-          ForEach(model.qualityChoices.reversed(), id: \.self) { kbps in
-            Text(Self.rate(kbps)).tag(QualityTag.capped(kbps))
-          }
-        }
-      } label: {
-        Label(QualityTag(model.chosenQuality).name, systemImage: "slider.horizontal.3")
-      }
-      if model.danmaku.available {
-        danmaku
-      }
       if tracks.audio.count > 1 {
         Menu {
           Picker("Audio", selection: Binding(get: { tracks.currentAudio ?? "" }, set: { model.chooseAudio($0) })) {
@@ -647,17 +662,16 @@ private struct SettingsMenu: View {
           Label(tracks.audio.first { $0.id == tracks.currentAudio }?.label ?? t("Audio"), systemImage: "music.note")
         }
       }
-      if !tracks.subtitles.isEmpty {
+      if model.danmaku.available {
+        danmaku
+      }
+      if !model.moveTargets.isEmpty {
         Menu {
-          Picker("Subtitles", selection: Binding(get: { tracks.selected.first ?? "" }, set: { id in
-            model.chooseSubtitles(id.isEmpty ? [] : [id])
-          })) {
-            Text("None").tag("")
-            ForEach(tracks.subtitles, id: \.id) { track in Text(track.name ?? track.language ?? track.id).tag(track.id) }
+          ForEach(model.moveTargets) { device in
+            Button(device.name) { model.move(to: device.id) }
           }
         } label: {
-          Label(tracks.subtitles.first { $0.id == tracks.selected.first }.map { $0.name ?? $0.language ?? $0.id } ?? t("None"),
-                systemImage: "captions.bubble")
+          Label("Move to", systemImage: "rectangle.portrait.and.arrow.right")
         }
       }
     } label: {
@@ -669,10 +683,6 @@ private struct SettingsMenu: View {
     // Opened from the bottom, a menu would list Auto last.
     .menuOrder(.fixed)
     .accessibilityLabel("Settings")
-  }
-
-  static func rate(_ kbps: Int) -> String {
-    kbps >= 1000 ? "\((Double(kbps) / 1000).formatted()) Mbps" : "\(kbps) kbps"
   }
 
   /// The quality picker's choices: Auto, or a cap (nil for the highest).
@@ -693,7 +703,7 @@ private struct SettingsMenu: View {
       switch self {
       case .auto: t("Quality: Auto")
       case .capped(nil): t("Quality: Highest")
-      case .capped(let kbps?): t("Quality: \(SettingsMenu.rate(kbps))")
+      case .capped(let kbps?): t("Quality: \(AppModel.rate(kbps))")
       }
     }
   }
@@ -776,10 +786,10 @@ private struct AirPlayButton: UIViewRepresentable {
   func updateUIView(_ view: AVRoutePickerView, context: Context) {}
 }
 
-/// The system's volume slider, which follows the hardware buttons.
+/// What a vertical swipe sets.
 enum SwipeLevel { case brightness, volume }
 
-/// What a swipe sets, in a capsule at the top as Infuse shows it.
+/// What a swipe or the volume buttons set, in a capsule at the top as Infuse shows it.
 private struct LevelBadge: View {
   let kind: SwipeLevel
   let value: Double
@@ -949,69 +959,22 @@ private struct SkipOverlay: View {
   }
 }
 
-/// The volume as Infuse draws it: the level in percent, a thin line to drag,
-/// and the speaker. iOS lets an app set the system volume only through
-/// MPVolumeView's slider, so the player keeps a nearly invisible one that
-/// takes the value; while it is on screen the system's own volume bezel
-/// stays away. The level follows the hardware buttons through the audio
-/// session's output volume.
-private struct VolumeControl: View {
-  let system: SystemVolume
-  @State private var level = Double(AVAudioSession.sharedInstance().outputVolume)
-  @State private var observation: NSKeyValueObservation?
-
-  var body: some View {
-    HStack(spacing: 10) {
-      Text(verbatim: "\(Int((level * 100).rounded()))%")
-        .font(.system(size: 15, weight: .medium).monospacedDigit())
-        .frame(width: 40, alignment: .leading)
-      GeometryReader { proxy in
-        let width = proxy.size.width
-        ZStack(alignment: .leading) {
-          Capsule().fill(.white.opacity(0.25)).frame(height: 4)
-          Capsule().fill(.white).frame(width: width * level, height: 4)
-          Circle().fill(.white).frame(width: 12, height: 12)
-            .offset(x: max(0, min(width - 12, width * level - 6)))
-        }
-        .frame(maxHeight: .infinity)
-        .contentShape(Rectangle())
-        .gesture(
-          DragGesture(minimumDistance: 0).onChanged { value in
-            level = min(1, max(0, value.location.x / width))
-            system.set(Float(level))
-          }
-        )
-      }
-      .frame(width: 100)
-      Image(systemName: level == 0 ? "speaker.slash.fill" : "speaker.wave.3.fill", variableValue: level)
-        .font(.system(size: 14))
-        .frame(width: 24)
-    }
-    .foregroundStyle(.white)
-    .frame(height: PlayerScreen.control)
-    .padding(.horizontal, 14)
-    .accessibilityElement()
-    .accessibilityLabel("Volume")
-    .accessibilityValue("\(Int((level * 100).rounded())) percent")
-    .accessibilityAdjustableAction { direction in
-      level = min(1, max(0, level + (direction == .increment ? 0.0625 : -0.0625)))
-      system.set(Float(level))
-    }
-    .onAppear {
-      observation = AVAudioSession.sharedInstance().observe(\.outputVolume) { session, _ in
-        let volume = Double(session.outputVolume)
-        Task { @MainActor in level = volume }
-      }
-    }
-    .onDisappear { observation = nil }
-  }
-}
-
 /// The hidden MPVolumeView's slider, the one way to set the system volume;
 /// the view adds it only once laid out, so it is found when first needed.
+/// The audio session says what the hardware buttons set.
 @MainActor
 private final class SystemVolume {
   fileprivate weak var view: MPVolumeView?
+  private var observation: NSKeyValueObservation?
+
+  func follow(_ changed: (@MainActor (Float) -> Void)?) {
+    observation = changed.map { changed in
+      AVAudioSession.sharedInstance().observe(\.outputVolume) { session, _ in
+        let value = session.outputVolume
+        Task { @MainActor in changed(value) }
+      }
+    }
+  }
 
   func set(_ value: Float) {
     guard let slider = view?.subviews.compactMap({ $0 as? UISlider }).first else { return }
@@ -1127,6 +1090,8 @@ private struct PictureView: UIViewRepresentable {
   let danmaku: Danmaku?
   let time: () -> Double
   let fill: Bool
+  /// The top of the controls on screen, in the window; nil while hidden.
+  let controlsTop: CGFloat?
 
   func makeUIView(context: Context) -> PlayerLayerView {
     let view = PlayerLayerView()
@@ -1171,6 +1136,11 @@ private struct PictureView: UIViewRepresentable {
       // The picture's size may be known by now.
       view.setNeedsLayout()
     }
+    if view.controlsTop != controlsTop {
+      view.controlsTop = controlsTop
+      view.setNeedsLayout()
+      UIView.animate(withDuration: 0.2) { view.layoutIfNeeded() }
+    }
     let gravity: AVLayerVideoGravity = fill ? .resizeAspectFill : .resizeAspect
     if view.playerLayer.videoGravity != gravity { view.playerLayer.videoGravity = gravity }
   }
@@ -1192,6 +1162,8 @@ final class PlayerLayerView: UIView {
   /// phone or an iPad held upright is far above the screen's, else the
   /// safe area's bottom.
   var captionBottom: NSLayoutConstraint?
+  /// The top of the controls while they show: the subtitles end above it.
+  var controlsTop: CGFloat?
 
   override func layoutSubviews() {
     super.layoutSubviews()
@@ -1199,7 +1171,8 @@ final class PlayerLayerView: UIView {
     if let captionBottom {
       let picture = playerLayer.videoRect
       let floor = safeAreaLayoutGuide.layoutFrame.maxY
-      let edge = (picture.height > 0 ? min(picture.maxY, floor) : floor) - 16
+      let controls = controlsTop.map { convert(CGPoint(x: 0, y: $0), from: nil).y } ?? .infinity
+      let edge = min(picture.height > 0 ? min(picture.maxY, floor) : floor, controls) - 16
       if captionBottom.constant != edge { captionBottom.constant = edge }
     }
   }

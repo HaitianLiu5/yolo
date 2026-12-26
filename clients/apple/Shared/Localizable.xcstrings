@@ -103,16 +103,6 @@
         }
       }
     },
-    "%lld percent" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "百分之 %lld"
-          }
-        }
-      }
-    },
     "%lld seconds" : {
       "localizations" : {
         "zh-Hans" : {
@@ -169,16 +159,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在这台 %@ 上允许"
-          }
-        }
-      }
-    },
-    "App" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "应用"
           }
         }
       }
@@ -479,52 +459,12 @@
         }
       }
     },
-    "Connection" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "连接"
-          }
-        }
-      }
-    },
-    "Continue %@ here" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在这里继续播放 %@"
-          }
-        }
-      }
-    },
     "Continue Watching" : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "继续观看"
-          }
-        }
-      }
-    },
-    "Continue from another screen" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "从其他屏幕继续"
-          }
-        }
-      }
-    },
-    "Continued on %@" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已在 %@ 上继续"
           }
         }
       }
@@ -605,6 +545,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "设备"
+          }
+        }
+      }
+    },
+    "Diagnostics" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "诊断"
+          }
+        }
+      }
+    },
+    "Done" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "完成"
           }
         }
       }
@@ -735,16 +695,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "全屏"
-          }
-        }
-      }
-    },
-    "Hide Danmaku" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "隐藏弹幕"
           }
         }
       }
@@ -1325,16 +1275,6 @@
         }
       }
     },
-    "Recent" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "最近"
-          }
-        }
-      }
-    },
     "Relay" : {
       "localizations" : {
         "zh-Hans" : {
@@ -1511,6 +1451,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "服务器"
+          }
+        }
+      }
+    },
+    "Server version" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "服务器版本"
           }
         }
       }
@@ -1775,16 +1725,6 @@
         }
       }
     },
-    "This screen" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "这块屏幕"
-          }
-        }
-      }
-    },
     "This video cannot be downloaded." : {
       "localizations" : {
         "zh-Hans" : {
@@ -1985,26 +1925,6 @@
         }
       }
     },
-    "Videos" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "视频"
-          }
-        }
-      }
-    },
-    "Volume" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "音量"
-          }
-        }
-      }
-    },
     "Waiting" : {
       "localizations" : {
         "zh-Hans" : {
@@ -2055,16 +1975,6 @@
         }
       }
     },
-    "Yolo could not skip there": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "无法跳转到该位置"
-          }
-        }
-      }
-    },
     "Yolo could not change the quality" : {
       "localizations" : {
         "zh-Hans" : {
@@ -2091,6 +2001,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Yolo 没能发送这个视频。"
+          }
+        }
+      }
+    },
+    "Yolo could not skip there" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法跳转到该位置"
           }
         }
       }

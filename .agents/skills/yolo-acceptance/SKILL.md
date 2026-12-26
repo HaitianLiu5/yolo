@@ -76,7 +76,7 @@ The paths, how to walk each, and what passes:
 | An agent plays each stream type | `stack:walk -- <screen> <stream>` for `direct`, `hls`, `hlsTs`, `dashSplit`, the Plex item (`mcp search '{"query":"Fixture"}'`, then `play` with its id), the folder's episode | status `playing`, position past 3 s, the picture moves; the car's engine is `canvas`, web's `native` |
 | Controls | the walk's pause, seek, and resume; `set_tracks` for subtitles and audio on Plex and the folder episode | Yolo and the screen agree on status and position (within 2 s); the subtitle is drawn over the picture |
 | Home, browse, search | the screen's Home and Search after pairing, by screenshot or Playwright | libraries (League, Movies, Shows), search finds "Fixture", an item opens its details |
-| Leave and resume | Back from the player, then reload (browser) or relaunch (app) | Home shows the item in the bar, Continue Watching, or the apps' "Continue from another screen" at its position, and plays on from there |
+| Leave and resume | Back from the player, then reload (browser) or relaunch (app) | Home shows the item in the bar or Continue Watching at its position, and plays on from there |
 | Continue and move between screens | play on one screen, then `mcp transfer '{"device":"<other>"}'`, or Continue here on the other | the other screen plays at the same position; the first stops and does not resume by itself |
 | The owner's passkey and settings | Playwright with a virtual authenticator: `/login` with `owner-code`, then the settings sheet | a passkey is made, settings open, a device credential alone is refused |
 | Share link | `mcp share '{"url":"<hls>"}'`, open the link in a fresh browser | it plays without pairing; the owner's history is unchanged |

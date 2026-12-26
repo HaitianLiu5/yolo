@@ -121,30 +121,41 @@ struct UpdateView: View {
   }
 }
 
-/// What the connection to Yolo is doing, and forgetting the server.
+/// The language, the server and the app's version, and forgetting the
+/// server. What the connection is doing waits in Diagnostics.
 struct SettingsScreen: View {
   @Environment(AppModel.self) private var model
+  @State private var diagnosing = false
 
   var body: some View {
     VStack(alignment: .leading, spacing: 28) {
-      if let paired = model.paired {
-        row("Server", paired.address.host)
-        row("Device", paired.credential.deviceId ?? "—")
-      }
-      row("Realtime", model.realtimeLine)
-      row("Media path", model.mediaPathLine)
-      row("Playback", model.playbackLine)
       languageRow
-      Button("Forget this server") { Task { await model.forgetServer() } }
-        .padding(.top, 40)
+      row(Text("Server"), model.paired?.address.host ?? "—")
+      row(Text("Version"), AppModel.appVersion)
+      HStack(spacing: 24) {
+        Button("Diagnostics") { diagnosing = true }
+        Button("Forget this server") { Task { await model.forgetServer() } }
+      }
+      .padding(.top, 40)
     }
     .padding(80)
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    .fullScreenCover(isPresented: $diagnosing) {
+      // What to read when something does not play; Back closes it.
+      VStack(alignment: .leading, spacing: 28) {
+        Text("Diagnostics").font(.title2.bold()).padding(.bottom, 20)
+        ForEach(model.diagnostics, id: \.label) { line in row(Text(line.label), line.value) }
+        Button("Done") { diagnosing = false }.padding(.top, 40)
+      }
+      .padding(80)
+      .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+      .background(.background)
+    }
   }
 
-  private func row(_ label: LocalizedStringKey, _ value: String) -> some View {
+  private func row(_ label: Text, _ value: String) -> some View {
     HStack(alignment: .firstTextBaseline, spacing: 24) {
-      Text(label).foregroundStyle(.secondary).frame(width: 260, alignment: .leading)
+      label.foregroundStyle(.secondary).frame(width: 300, alignment: .leading)
       Text(value).font(.body.monospaced())
     }
   }
@@ -153,7 +164,7 @@ struct SettingsScreen: View {
   /// the one they read by its own name without opening anything.
   private var languageRow: some View {
     HStack(alignment: .firstTextBaseline, spacing: 24) {
-      Text("Language").foregroundStyle(.secondary).frame(width: 260, alignment: .leading)
+      Text("Language").foregroundStyle(.secondary).frame(width: 300, alignment: .leading)
       HStack(spacing: 24) {
         languageButton(nil, name: t("Automatic"))
         ForEach(ScreenLanguage.allCases, id: \.self) { language in

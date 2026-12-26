@@ -14,13 +14,10 @@ struct EventRow: Identifiable {
 /// What the home screen shows, from the owner's server: history first, then
 /// the movie library, the show libraries, and each library of events, as the
 /// player's home does.
-/// History splits in two: what came from a library, and every other video
-/// (web links and the like), in a row of its own.
 @MainActor @Observable
 final class Browser {
   let api: APIClient
   private(set) var history: [MediaItem] = []
-  private(set) var videos: [MediaItem] = []
   private(set) var movies: [MediaItem] = []
   private(set) var shows: [MediaItem] = []
   private(set) var events: [EventRow] = []
@@ -46,16 +43,7 @@ final class Browser {
     async let historyResult = Self.attempt { try await self.api.history() }
     async let librariesResult = Self.attempt { try await self.api.libraries() }
     let (history, libraries) = await (historyResult, librariesResult)
-    if case .success(let items) = history {
-      let fromLibraries = Set((try? libraries.get())?.compactMap(\.source) ?? [])
-      if fromLibraries.isEmpty {
-        self.history = items
-        videos = []
-      } else {
-        self.history = items.filter { $0.plugin.map(fromLibraries.contains) ?? true }
-        videos = items.filter { !($0.plugin.map(fromLibraries.contains) ?? true) }
-      }
-    }
+    if case .success(let items) = history { self.history = items }
     settled(.history)
 
     var failure: Error?
@@ -125,6 +113,13 @@ final class Browser {
     let children = try await api.children(of: item)
     keptChildren[item.id] = children
     return children
+  }
+
+  /// Reads the history alone again.
+  func refreshHistory() async -> Bool {
+    guard let items = try? await api.history() else { return false }
+    history = items
+    return true
   }
 
   /// Asks Yolo for the rows again.

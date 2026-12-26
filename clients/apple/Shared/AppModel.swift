@@ -65,6 +65,8 @@ final class AppModel {
   var busy: BusyMove?
   /// The session of another screen whose item the home warmed last.
   @ObservationIgnored private var warmedHandover: String?
+  /// The other screens' sessions the history was read again for.
+  @ObservationIgnored private var historyReadFor: Set<String> = []
   /// The Yolo version the server's `/.well-known/yolo` names, once checked.
   private(set) var serverVersion: String?
   let player = Player()
@@ -554,6 +556,11 @@ final class AppModel {
   private(set) var chosenQuality: Int??
   private(set) var qualityChoices: [Int] = QualityController.ladder
 
+  /// A cap as its menus name it.
+  static func rate(_ kbps: Int) -> String {
+    kbps >= 1000 ? "\((Double(kbps) / 1000).formatted()) Mbps" : "\(kbps) kbps"
+  }
+
   /// The owner chose a quality: a cap is a new stream at it, at the same
   /// position; Auto goes on adapting from what plays.
   func chooseQuality(_ cap: Int??) {
@@ -694,11 +701,20 @@ final class AppModel {
 
   // MARK: Other screens' sessions (Agent Note 2026-10-31-screen-sessions)
 
-  /// "Continue from another screen": the sessions this screen may take over.
-  var continueCandidates: [ScreenSession] { sessions.continueCandidates() }
+  /// Continue Watching: what this profile watched last on any screen (Agent
+  /// Note 2026-10-31-screen-sessions).
+  var continueWatching: [ContinueItem] { sessions.continueWatching(browser?.history ?? []) }
 
-  /// A history row without what that row offers.
-  func notOffered(_ history: [MediaItem]) -> [MediaItem] { sessions.notOffered(history) }
+  /// Plays an item here. One that waits or plays on another screen comes
+  /// over with its whole context, from a card or its page alike.
+  func resume(_ item: MediaItem) {
+    let cards = continueWatching.filter { $0.item.id == item.id }
+    if let session = (cards.first(where: \.inHistory) ?? cards.first)?.session {
+      continueHere(session)
+    } else {
+      play(item)
+    }
+  }
 
   /// The screen's name, or "another screen".
   func screenName(_ deviceId: String?) -> String {
@@ -727,29 +743,36 @@ final class AppModel {
     }
   }
 
-  /// The line under the row's title, as the player's home has it:
-  /// "Continued on …" when the first session is the one that took over
-  /// this screen's own; the row keeps its title, since the others are
-  /// other screens' sessions.
-  var continueNote: String? {
-    if let to = sessions.own?.handedTo, continueCandidates.first?.deviceId == to { return t("Continued on \(screenName(to))") }
-    return nil
-  }
-
-  /// A session's line under its title: its screen, its profile when not
-  /// the owner's, where it is, and how long ago.
-  func sessionLine(_ session: ScreenSession, now: Date = Date()) -> String {
-    let position = session.livePosition(at: now)
-    let total = Int(position)
-    // A live stream left a while ago may have ended since.
-    let at = session.isLive ? (session.inUse(online: sessions.device(session.deviceId)?.online ?? false, now: now) ? t("Live") : nil) : total >= 3600
-      ? String(format: "%d:%02d:%02d", total / 3600, total / 60 % 60, total % 60)
-      : String(format: "%d:%02d", total / 60, total % 60)
+  /// A Continue Watching card's line: the other screen it is on and its
+  /// profile when not the owner's, else the site a web video is on; then how
+  /// long it runs, and when it last played.
+  func continueLine(_ card: ContinueItem, now: Date = Date()) -> String {
+    let session = card.session
+    let online = sessions.device(session?.deviceId)?.online ?? false
+    let inUse = session?.inUse(online: online, now: now) ?? false
+    let minutes = Int((session?.duration ?? card.item.duration ?? 0) / 60)
+    let runtime = minutes >= 60 ? t("\(minutes / 60) h \(minutes % 60) min") : minutes > 0 ? t("\(minutes) min") : nil
+    let playing = inUse && session?.status != "paused"
+    let updated = card.inHistory && !playing ? card.item.updatedAt : session?.updatedAt.map { Date(timeIntervalSince1970: $0) }
     Self.ago.locale = Language.shared.locale
     // A screen that is playing reports moments ahead of this clock: "now",
     // never "in 0 sec."
-    let ago = session.updatedAt.map { Self.ago.localizedString(for: min(Date(timeIntervalSince1970: $0), now), relativeTo: now) }
-    return [screenName(session.deviceId), session.profile.isOwner ? nil : session.profile.name, at, ago].compactMap { $0 }.joined(separator: " · ")
+    let ago = updated.map { Self.ago.localizedString(for: min($0, now), relativeTo: now) }
+    return [
+      session.map { screenName($0.deviceId) } ?? card.item.site,
+      session.flatMap { $0.profile.isOwner ? nil : $0.profile.name },
+      // A live stream left a while ago may have ended since.
+      session?.isLive == true ? (inUse ? t("Live") : nil) : runtime,
+      ago,
+    ].compactMap { $0 }.joined(separator: " · ")
+  }
+
+  /// How far a card's item is, 0 to 1: where the other screen is now, else
+  /// what the history says.
+  func continueProgress(_ card: ContinueItem) -> Double {
+    guard let session = card.session else { return card.item.shownProgress }
+    guard let duration = session.duration, duration > 0, !session.isLive else { return 0 }
+    return min(1, session.livePosition() / duration)
   }
 
   private static let ago: RelativeDateTimeFormatter = {
@@ -794,10 +817,11 @@ final class AppModel {
     }
   }
 
-  /// The first session the home offers is the likeliest press: its item is
-  /// resolved ahead where it would start, once per session.
+  /// Another screen's session at the row's front is the likeliest press:
+  /// its item is resolved ahead where it would start, once per session.
   private func warmHandover() {
-    guard let paired, let first = sessions.continueCandidates(max: 1).first, let source = first.source else { return }
+    readHistoryForNewSessions()
+    guard let paired, let first = continueWatching.first?.session, let source = first.source else { return }
     let key = "\(first.deviceId):\(first.sessionId ?? "")"
     guard key != warmedHandover else { return }
     warmedHandover = key
@@ -805,6 +829,23 @@ final class AppModel {
     let entry = (source: source, startTime: first.isLive ? 0 : first.livePosition())
     let path = mediaPath?.path
     Task { await api.warm([entry], network: path) }
+  }
+
+  /// Another screen started an item after the history was read: its entry,
+  /// which names that screen, is what keeps the card once it pauses. Yolo
+  /// writes the entry just after the session's state, so it is read a
+  /// moment later, once per session.
+  private func readHistoryForNewSessions() {
+    guard let browser, browser.loaded else { return }
+    for card in continueWatching where !card.current {
+      guard let session = card.session else { continue }
+      let key = "\(session.deviceId):\(session.sessionId ?? "")"
+      guard historyReadFor.insert(key).inserted else { continue }
+      Task {
+        try? await Task.sleep(for: .seconds(2))
+        if !(await browser.refreshHistory()) { historyReadFor.remove(key) }
+      }
+    }
   }
 
   // MARK: The agent canvas
@@ -1061,6 +1102,25 @@ final class AppModel {
     }
   }
 
+  /// What the connection is doing, for Settings › Diagnostics.
+  var diagnostics: [(label: String, value: String)] {
+    [
+      (t("Media path"), mediaPathLine),
+      (t("Realtime"), realtimeLine),
+      (t("Playback"), playbackLine),
+      (t("Server version"), serverVersion ?? "—"),
+      (t("Device"), paired?.credential.deviceId ?? "—"),
+    ]
+  }
+
+  /// The marketing version and its build, the UTC time archive.sh stamps.
+  static var appVersion: String {
+    let info = Bundle.main.infoDictionary
+    let version = info?["CFBundleShortVersionString"] as? String ?? "—"
+    guard let build = info?["CFBundleVersion"] as? String else { return version }
+    return "\(version) (\(build))"
+  }
+
   /// The owner chose to forget this server here.
   func forgetServer() async {
     if let paired {
@@ -1090,6 +1150,7 @@ final class AppModel {
     sessions = Sessions()
     busy = nil
     warmedHandover = nil
+    historyReadFor = []
     shown = [:]
     canvas = Canvas()
     canvasExpiry?.cancel()

@@ -1,6 +1,7 @@
 import { copyFileSync, existsSync, mkdirSync } from "node:fs";
+import { homedir } from "node:os";
 import { join, resolve } from "node:path";
-import { homePaths, readState, writeState } from "../builder/builder.js";
+import { homePaths, readState, seconds, writeState } from "../builder/builder.js";
 import { overall } from "../lib/output.js";
 import { run as exec } from "../lib/run.js";
 import { installService, manager, nodeBinary, servicePath, serviceStatus, uninstallService } from "../lib/service.js";
@@ -8,14 +9,15 @@ import { installService, manager, nodeBinary, servicePath, serviceStatus, uninst
 // The maintainer's release builder on one of their own Macs, in place of
 // GitHub Actions (Agent Note 2026-12-26-local-release-builder): a
 // LaunchAgent that checks every new commit on main, uploads the Apple apps
-// for TestFlight when they changed, and builds and publishes every new
-// release tag. It never deploys or upgrades an instance.
+// for TestFlight when they changed, and builds, publishes, and, with live
+// upgrades on, puts live every new release tag.
 
-export const summary = "Maintainers: the release builder on this Mac, which checks main, uploads the Apple apps for TestFlight, and publishes release tags";
-export const usage = "builder install|status|once|retry <vX.Y.Z|main>|uninstall [--home <dir>] [--xcconfig <path>] [--apple]";
+export const summary = "Maintainers: the release builder on this Mac, which checks main, uploads the Apple apps for TestFlight, and publishes release tags and puts them live";
+export const usage = "builder install|status|once|retry <vX.Y.Z|main>|live on|off|uninstall [--home <dir>] [--xcconfig <path>] [--live <deploy checkout>] [--apple]";
 export const options = {
   home: { type: "string" },
   xcconfig: { type: "string" },
+  live: { type: "string" },
   apple: { type: "boolean" },
 };
 
@@ -86,6 +88,13 @@ async function install({ values, p, paths }) {
   } else {
     steps.push({ id: "state", status: "unchanged", message: `Keeps ${paths.state}` });
   }
+  const fresh = readState(paths);
+  const live = values.live ? resolve(values.live) : fresh.live.root ?? (existsSync(join(homedir(), "Projects/yolo/yolo.instance.json")) ? join(homedir(), "Projects/yolo") : null);
+  if (live && live !== fresh.live.root) {
+    fresh.live = { root: live, enabled: fresh.live.enabled };
+    writeState(paths, fresh);
+  }
+  steps.push({ id: "live", status: "info", message: live ? `Release tags upgrade ${live}: ${fresh.live.enabled ? "on" : "off until npm run yolo -- builder live on"}` : "No deploy checkout for live upgrades; give one with --live <path>" });
   steps.push(await installService(spec(paths), { restart: true }));
   return { command: "builder install", status: overall(steps), summary: `The release builder runs from ${paths.home}`, steps, next: ["npm run yolo -- builder status"] };
 }
@@ -97,10 +106,11 @@ async function status({ paths }) {
     { id: "service", status: service.running ? "ok" : "fail", message: `${LABEL}: ${service.detail}`, fix: "npm run yolo -- builder install" },
     { id: "repository", status: state.repository ? "ok" : "fail", message: state.repository ? `Builds ${state.repository} in ${paths.repo}` : "Not installed", fix: "npm run yolo -- builder install" },
     { id: "main", status: "info", message: `main built at ${state.main?.slice(0, 8) ?? "nothing yet"}; Apple apps last uploaded from ${state.apple?.slice(0, 8) ?? "nothing yet"}` },
-    ...(state.jobs ?? []).slice(-5).map((job, index) => ({
+    { id: "live", status: "info", message: state.live?.root ? `Live upgrades ${state.live.enabled ? "on" : "off"} for ${state.live.root}` : "No deploy checkout for live upgrades" },
+    ...(state.jobs ?? []).slice(-8).map((job, index) => ({
       id: `job-${index}`,
       status: job.failed ? "warn" : "ok",
-      message: `${job.finished} ${job.tag ?? `main ${job.sha.slice(0, 8)}`}: ${job.failed ? `failed at ${job.failed}` : "passed"}${Object.keys(job.builds ?? {}).length ? `, TestFlight ${Object.entries(job.builds).map(([platform, { build }]) => `${platform} ${build}`).join(", ")}` : ""} (${job.log})`,
+      message: `${job.finished} ${job.lane === "apple" ? "Apple" : job.tag ?? "main"} ${job.sha.slice(0, 8)}: ${job.failed ? `failed at ${job.failed}` : job.live ?? "passed"}${job.ms ? ` in ${seconds(job.ms)}` : ""}${job.steps?.length ? ` (${job.steps.map((step) => `${step.name} ${seconds(step.ms)}`).join(", ")})` : ""}${Object.keys(job.builds ?? {}).length ? `, TestFlight ${Object.entries(job.builds).map(([platform, { build }]) => `${platform} ${build}`).join(", ")}` : ""}`,
     })),
   ];
   return { command: "builder status", status: overall(checks), summary: "Release builder", checks };
@@ -113,7 +123,11 @@ async function retry({ positionals, values, paths }) {
   const state = readState(paths);
   if (ref === "main") {
     state.main = null;
-    if (values.apple) state.apple = null;
+    state.passed = (state.passed ?? []).filter((sha) => sha !== state.good);
+    if (values.apple) {
+      state.apple = null;
+      state.appleTried = null;
+    }
   } else if (ref && state.tags?.[ref]) {
     delete state.tags[ref];
   } else {
@@ -136,6 +150,15 @@ export async function run({ values, positionals, p }) {
   if (action === "status") return status({ paths });
   if (action === "retry") return retry({ positionals, values, paths });
   if (action === "once") return once({ paths });
+  if (action === "live") {
+    const state = readState(paths);
+    const value = positionals[1];
+    if (!["on", "off"].includes(value)) return { command: "builder live", status: "failed", summary: "Use builder live on or builder live off" };
+    if (value === "on" && !state.live.root) return { command: "builder live", status: "failed", summary: "No deploy checkout: npm run yolo -- builder install --live <path>" };
+    state.live.enabled = value === "on";
+    writeState(paths, state);
+    return { command: "builder live", status: "ok", summary: value === "on" ? `Each new release tag that passes now upgrades ${state.live.root}, and rolls it back if the upgrade fails` : "Release tags no longer upgrade the instance" };
+  }
   if (action === "uninstall") {
     const step = await uninstallService(spec(paths));
     return { command: "builder uninstall", status: overall([step]), summary: `Stopped the release builder; ${paths.home} stays`, steps: [step] };

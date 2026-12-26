@@ -40,7 +40,12 @@ final class PlayerController: UIViewController {
   private var menuFocused = false
   private var hideAt: ContinuousClock.Instant?
   private var refresher: Task<Void, Never>?
-  private var menuItems: [UIMenuElement] = []
+  private var menuItems: (_ speed: UIMenu) -> [UIMenuElement] = { _ in [] }
+  /// The controls came or went: what is drawn over the picture makes room.
+  var controlsShown: (Bool) -> Void = { _ in }
+  private(set) var controlsVisible = false
+  /// From the screen's bottom to over the episode line, with room above it.
+  static let controlsHeight: CGFloat = 330
   private var menuSignature = ""
 
   private static let speeds: [Float] = [0.5, 0.75, 1, 1.25, 1.5, 2]
@@ -261,6 +266,8 @@ final class PlayerController: UIViewController {
   private func setControls(shown: Bool, animated: Bool) {
     if !shown { hideAt = nil }
     guard shown == controls.isHidden || !animated else { return }
+    controlsVisible = shown
+    controlsShown(shown)
     if shown { controls.isHidden = false }
     let change = { self.controls.alpha = shown ? 1 : 0 }
     guard animated else {
@@ -387,8 +394,9 @@ final class PlayerController: UIViewController {
 
   // MARK: Menus
 
-  /// The menus from Yolo's state; unchanged ones keep what is open and focused.
-  func setMenus(_ items: [UIMenuElement]) {
+  /// The menus from Yolo's state, around the speed this player keeps;
+  /// unchanged ones keep what is open and focused.
+  func setMenus(_ items: @escaping (_ speed: UIMenu) -> [UIMenuElement]) {
     menuItems = items
     applyMenus()
   }
@@ -406,7 +414,7 @@ final class PlayerController: UIViewController {
   }
 
   private func applyMenus() {
-    let items = menuItems + [speedMenu]
+    let items = menuItems(speedMenu)
     let signature = items.map(Self.signature).joined(separator: "|")
     guard signature != menuSignature else { return }
     let sameButtons = items.map(\.title) == menus.arrangedSubviews.map { ($0 as? UIButton)?.configuration?.title ?? "" }
