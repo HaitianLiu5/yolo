@@ -142,8 +142,9 @@ export function qualitySample(stats, { buffering = false, duration = 0, currentT
  * @param {() => number} [options.now]
  * @param {typeof QUALITY_POLICY} [options.policy]
  * @param {readonly number[]} [options.ladder]
+ * @param {number | null} [options.chosen]  the owner's quality, kept from before (`chosen`)
  */
-export function createQualityController({ now = () => Date.now(), policy = QUALITY_POLICY, ladder = QUALITY_LADDER_KBPS } = {}) {
+export function createQualityController({ now = () => Date.now(), policy = QUALITY_POLICY, ladder = QUALITY_LADDER_KBPS, chosen: kept = undefined } = {}) {
   // The device's cap (maxVideoKbps) for the stream that plays, or null for
   // the source's best within the node's ceiling. `known` turns true once a
   // stream said which applied. `path` is the media path that stream came by
@@ -161,7 +162,7 @@ export function createQualityController({ now = () => Date.now(), policy = QUALI
   let trial = false;
   // The owner's own cap, which nothing here moves until they go back to Auto:
   // undefined for Auto, null for the most the path carries, or kbps.
-  let chosen;
+  let chosen = kept;
   let steadySince = 0;
   let observedAt = 0;
   let stream = null;
@@ -246,8 +247,8 @@ export function createQualityController({ now = () => Date.now(), policy = QUALI
      * @param {string | null} [requestPath] the path the request names
      */
     requestCap(requestPath = undefined) {
-      if (!known) return undefined;
       if (chosen !== undefined) return chosen;
+      if (!known) return undefined;
       if (requestPath !== undefined && path && requestPath !== path) return undefined;
       return startCap();
     },
@@ -257,9 +258,14 @@ export function createQualityController({ now = () => Date.now(), policy = QUALI
       return chosen;
     },
 
-    /** The rungs the owner may choose: those under the playing path's ceiling. */
+    /** The rungs the owner may choose: those under the playing path's ceiling, and the one they chose. */
     get choices() {
-      return ladder.filter((rung) => !positive(ceilingKbps) || rung < ceilingKbps);
+      return ladder.filter((rung) => !positive(ceilingKbps) || rung < ceilingKbps || rung === chosen);
+    },
+
+    /** The playing stream, as its source describes it: { original, width, height }, or null. */
+    get stream() {
+      return stream && { original: stream.original, width: stream.width, height: stream.height };
     },
 
     /**
@@ -327,6 +333,8 @@ export function createQualityController({ now = () => Date.now(), policy = QUALI
         isLive: Boolean(isLive),
         // The source's own video: no higher cap brings a better one.
         original: profile?.original === true,
+        width: positive(profile?.width),
+        height: positive(profile?.height),
         startedAt: now(),
       };
       // The source had nothing lower: do not ask again for this item.

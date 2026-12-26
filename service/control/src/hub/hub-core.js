@@ -59,6 +59,7 @@ const VIEWPORT_KEY = "viewport:";
 // minutes, which such a release reads after a rollback and finds expired.
 const RATES_KEY = "rates:";
 const NETWORK_KEY = "network:";
+const CHOICE_KEY = "choice:";
 // Per device, for playback health (hub/playback-health.js): the last stream
 // loaded, the device's latest `health` report, and recent stream events.
 const STREAM_KEY = "stream:";
@@ -1045,7 +1046,8 @@ export class HubCore {
   // The device's adaptive-quality cap for this prepare on media path `path`
   // (Agent Note 2026-10-11-adaptive-quality): what the device's own request
   // says (kbps, or null for none), which it then keeps for that path unless
-  // the request says `keepRate: false`, else what it kept for the path, else
+  // the request says `keepRate: false`, else the quality the owner chose on
+  // it (its `network` reports), else what it kept for the path, else
   // what the screen measured there, else the path's start (pathStartKbps()).
   // A rate kept hours ago gives way to the measurement. A rate kept on one path never applies
   // to another, and it has no expiry: it is only where a stream starts, and
@@ -1058,6 +1060,9 @@ export class HubCore {
       if (keepRate && requester === device.id) await this.rememberRate(device.id, path, cap);
       return cap ? { maxVideoKbps: cap } : null;
     }
+    // The owner's own quality holds on every path, whoever asks for the stream.
+    const choice = await this.storage.get(`${CHOICE_KEY}${device.id}`);
+    if (choice) return choice.kbps ? { maxVideoKbps: choice.kbps } : null;
     const kept = ((await this.storage.get(`${RATES_KEY}${device.id}`)) ?? {})[path];
     const network = await this.storage.get(`${NETWORK_KEY}${device.id}`);
     const measured = path === "tailnet" && network?.path === path && network.kbps ? videoCap(Math.max(MEASURED_MIN_KBPS, network.kbps / MEASURED_HEADROOM)) : undefined;
@@ -1587,6 +1592,10 @@ export class HubCore {
           if (typeof message.probes?.[name] === "string") probes[name] = message.probes[name].slice(0, 32);
         }
         const hairpin = message.hairpin === "ok" || message.hairpin === "failed" ? message.hairpin : null;
+        // The owner's quality on this screen; an older client says none.
+        const cap = message.quality === "highest" ? null : videoCap(message.quality);
+        if (message.quality === "highest" || cap) await this.storage.put(`${CHOICE_KEY}${deviceId}`, { kbps: cap });
+        else if (message.quality === "auto") await this.storage.delete(`${CHOICE_KEY}${deviceId}`);
         // What the screen measured the tailnet to carry, now or before.
         const saved = await this.storage.get(`${NETWORK_KEY}${deviceId}`);
         const kbps = path !== "tailnet" ? null : Number(message.kbps) > 0 ? Math.floor(Number(message.kbps)) : saved?.kbps ?? null;
@@ -1618,7 +1627,7 @@ export class HubCore {
   async forgetDevice(deviceId) {
     this.transport.close?.(deviceId, 4003, "revoked");
     const state = await this.state(deviceId);
-    await Promise.all([COMMANDS_KEY, DANMAKU_KEY, RATES_KEY, STATE_KEY, WALK_KEY, RUN_KEY].map((key) => this.storage.delete(`${key}${deviceId}`)));
+    await Promise.all([CHOICE_KEY, COMMANDS_KEY, DANMAKU_KEY, RATES_KEY, STATE_KEY, WALK_KEY, RUN_KEY].map((key) => this.storage.delete(`${key}${deviceId}`)));
     await this.canvas.forget(deviceId);
     await dropQueue(this.db, this.userId, deviceId).catch(() => {});
     if (state.sessionId) void this.stopNodeSession(state.sessionId);

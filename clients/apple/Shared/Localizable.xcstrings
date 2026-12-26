@@ -1585,26 +1585,6 @@
         }
       }
     },
-    "Quality: Auto" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "画质：自动"
-          }
-        }
-      }
-    },
-    "Quality: Highest" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "画质：最高"
-          }
-        }
-      }
-    },
     "Randomly" : {
       "localizations" : {
         "zh-Hans" : {
@@ -2677,6 +2657,46 @@
     },
     "yolo.example.com" : {
       "shouldTranslate" : false
+    },
+    "The source has nothing sharper." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "片源最高就是这个画质。"
+          }
+        }
+      }
+    },
+    "The source or this screen allows no more." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "片源或这块屏幕最高只到这个画质。"
+          }
+        }
+      }
+    },
+    "This video came through the relay, which limits quality. Choose again to switch." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这部片走的是中转，画质受限。再选一次即可切换线路。"
+          }
+        }
+      }
+    },
+    "The relay limits quality." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "中转会限制画质。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

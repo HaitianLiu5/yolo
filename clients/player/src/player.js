@@ -165,7 +165,7 @@ const MIN_REPORT_SPACING_MS = 750;
 const playbackGeneration = new PlaybackGeneration();
 
 // --- Adaptive quality (quality-monitor.js) ---------------------------------------
-initQualityMonitor({ position: getReportedCurrentTime, playbackRate });
+initQualityMonitor({ position: getReportedCurrentTime, playbackRate, choiceChanged: () => mediaPaths?.announce() });
 
 // --- Recovery (stream-recovery.js) ------------------------------------------------
 initStreamRecovery({
@@ -888,7 +888,8 @@ const playerMenu = initPlayerMenu({
   chooseQuality,
   danmakuSettings,
   danmakuAvailable: () => danmaku.available,
-  homeNetworkHelps: () => state.streamNetwork === "relay" && !("share" in document.documentElement.dataset) && Boolean(mediaPaths?.status().origin),
+  nextPath: () => mediaPaths?.network() ?? null,
+  homeNetworkHelps: () => !("share" in document.documentElement.dataset) && Boolean(mediaPaths?.status().origin),
 });
 export const openingPlayerMenu = () => playerMenu.opening();
 

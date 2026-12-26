@@ -132,9 +132,12 @@ public struct MediaPathChoice: Sendable, Equatable {
     MediaPathChoice(path: path, probes: probes, hairpin: hairpin, kbps: kbps)
   }
 
-  /// The `network` report for this choice.
-  public func networkFields(reason: String) -> [String: JSONValue] {
+  /// The `network` report for this choice, with the owner's quality on this
+  /// screen (nil for Auto, `.some(nil)` for the highest), which Yolo starts
+  /// every stream here at.
+  public func networkFields(reason: String, quality: Int??) -> [String: JSONValue] {
     var fields: [String: JSONValue] = [
+      "quality": quality.map { $0.map { .number(Double($0)) } ?? .string("highest") } ?? .string("auto"),
       "path": path.map { .string($0.rawValue) } ?? .null,
       "reason": .string(reason),
       "probes": .object(Dictionary(uniqueKeysWithValues: probes.map { ($0.key.rawValue, JSONValue.string($0.value.wireValue)) })),

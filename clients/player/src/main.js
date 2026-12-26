@@ -40,6 +40,7 @@ import { createSettings } from "./settings.js";
 import { startShare } from "./share.js";
 import { createMediaPaths } from "./media-paths.js";
 import { buildFreshPlaybackSessionRequest } from "./playback-recovery.js";
+import { qualityChoice } from "./quality-monitor.js";
 import { playOnThisDevice, requestStream, setPlaybackChannel, setPlaybackNetwork } from "./playback.js";
 import { createRealtime, describeDevice } from "./realtime.js";
 import { resumeDecision } from "./resume-decision.js";
@@ -460,6 +461,7 @@ const mediaPaths = createMediaPaths({
   record: recordDeviceEvent,
   onChange: () => settings.pathsChanged(),
   playing: () => Boolean(state.player),
+  quality: qualityChoice,
   // The car plays away from home: no home network unless the owner turns it on.
   lanByDefault: () => !(mode.car || mode.fingerprint.tesla),
 });

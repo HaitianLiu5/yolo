@@ -35,16 +35,14 @@ const PICTURES = new Map([[700, "360p"], [1500, "480p"], [4000, "720p"], [9000, 
 const rateText = (kbps) => (kbps >= 1000 ? `${kbps / 1000} Mbps` : `${kbps} kbps`);
 const STANDARD_HEIGHTS = [240, 360, 480, 720, 1080, 1440, 2160];
 
-/** The name of a picture's size ("720p"): of the 16:9 picture it fills, so a wide film's is not smaller. */
+const pictureLines = (width, height) => (width >= height ? Math.max(height, (width * 9) / 16) : width);
+const standardLines = (lines) => STANDARD_HEIGHTS.reduce((best, step) => (Math.abs(step - lines) < Math.abs(best - lines) ? step : best));
+
+/** The name of a picture's size ("720p", "4K"): of the 16:9 picture it fills, so a wide film's is not smaller. */
 export function pictureName(width, height) {
   if (!(width > 0) || !(height > 0)) return null;
-  const lines = width >= height ? Math.max(height, (width * 9) / 16) : width;
-  return `${STANDARD_HEIGHTS.reduce((best, step) => (Math.abs(step - lines) < Math.abs(best - lines) ? step : best))}p`;
-}
-
-function playingPicture() {
-  const { video, canvas } = state.player ?? {};
-  return pictureName(video?.videoWidth || canvas?.width, video?.videoHeight || canvas?.height);
+  const lines = standardLines(pictureLines(width, height));
+  return lines === 2160 ? "4K" : `${lines}p`;
 }
 
 /**
@@ -53,32 +51,59 @@ function playingPicture() {
  * @param {(cap: number | null | undefined) => Promise<void>} options.chooseQuality  quality-monitor.js
  * @param {object} options.danmakuSettings  danmaku-settings.js
  * @param {() => boolean} options.danmakuAvailable  whether the item has comments
- * @param {() => boolean} options.homeNetworkHelps  whether this screen is on the relay and could try the home network
+ * @param {() => string | null} options.nextPath  the media path this screen's next stream takes
+ * @param {() => boolean} options.homeNetworkHelps  whether Settings can look for a direct path
  */
-export function initPlayerMenu({ quality, chooseQuality, danmakuSettings, danmakuAvailable, homeNetworkHelps }) {
+export function initPlayerMenu({ quality, chooseQuality, danmakuSettings, danmakuAvailable, nextPath, homeNetworkHelps }) {
   const qualityList = document.getElementById("quality-list");
   const qualityNote = document.getElementById("quality-note");
   const danmakuOptions = document.getElementById("danmaku-options");
 
+  // The picture on screen; until its first frame, what its source said.
+  function playingSize() {
+    const { video, canvas } = state.player ?? {};
+    const said = quality.stream;
+    return [video?.videoWidth || said?.width || canvas?.width, video?.videoHeight || said?.height || canvas?.height];
+  }
+
+  // A stream from the relay while the next one takes a direct path.
+  const leftBehind = () => state.streamNetwork === "relay" && !["relay", null].includes(nextPath());
+
+  // Why what plays is not the best there is, or "".
+  function noteText() {
+    const { chosen, stream } = quality;
+    if (!stream) return "";
+    if (stream.original) return chosen === undefined ? "" : t("The source has nothing sharper.");
+    const wanted = chosen > 0 ? Number.parseInt(PICTURES.get(chosen), 10) : 2160;
+    const [width, height] = playingSize();
+    const lines = width > 0 ? standardLines(pictureLines(width, height)) : wanted;
+    if (lines >= wanted) return "";
+    // The relay carries 720p: a smaller picture is the source's own, or a step down's.
+    if (lines >= 720 && leftBehind()) return t("This video came through the relay, which limits quality. Choose again to switch.");
+    if (lines >= 720 && state.streamNetwork === "relay") return homeNetworkHelps() ? t("The relay limits quality. Check Media path in Settings.") : t("The relay limits quality.");
+    return chosen === undefined ? "" : t("The source or this screen allows no more.");
+  }
+
   function drawQuality() {
     const chosen = quality.chosen;
-    const playing = playingPicture();
+    const playing = pictureName(...playingSize());
     const name = chosen === undefined ? t("Auto") : chosen === null ? t("Highest") : PICTURES.get(chosen);
     // What plays now, beside a choice that does not name it.
-    setValue("quality", chosen > 0 || !playing ? name : `${name} · ${playing}`);
+    setValue("quality", !playing || playing === name ? name : `${name} · ${playing}`);
     const option = (value, label, detail = null) => choice({ label: h("span", {}, label), detail, chosen: chosen === value, onChoose: () => void pick(value) });
+    const now = (value) => (chosen === value ? playing : null);
     qualityList.replaceChildren(
-      option(undefined, t("Auto")),
-      option(null, t("Highest")),
+      option(undefined, t("Auto"), now(undefined)),
+      option(null, t("Highest"), now(null)),
       ...quality.choices.filter((kbps) => PICTURES.has(kbps)).reverse().map((kbps) => option(kbps, PICTURES.get(kbps), rateText(kbps))),
     );
-    const helps = homeNetworkHelps();
-    qualityNote.classList.toggle("hidden", !helps);
-    qualityNote.textContent = helps ? t("The relay limits quality. At home, check Media path in Settings.") : "";
+    const note = noteText();
+    qualityNote.classList.toggle("hidden", !note);
+    qualityNote.textContent = note;
   }
 
   async function pick(value) {
-    if (value === quality.chosen) return;
+    if (value === quality.chosen && !leftBehind()) return;
     closeMenus();
     try {
       await chooseQuality(value);

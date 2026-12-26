@@ -145,7 +145,7 @@ public struct QualityController: Sendable {
 
   /// The rungs worth offering the owner: those under the path's ceiling.
   public var choices: [Int] {
-    Self.ladder.filter { rung in ceiling.map { $0 <= 0 || Double(rung) < $0 } ?? true }
+    Self.ladder.filter { rung in rung == (chosen ?? nil) || (ceiling.map { $0 <= 0 || Double(rung) < $0 } ?? true) }
   }
 
   /// The owner chose a cap (`.some`), or Auto (nil). A cap is a new stream
