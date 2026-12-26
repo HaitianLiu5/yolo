@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import { isUnmatched, mergeDetails, normalizeDetails, parseReleaseTitle, sourceKey, WORK_KINDS, workTitle, YoloError } from "@useyolo/core";
+import { isUnmatched, mergeDetails, normalizeDetails, parseReleaseTitle, sourceKey, withPhotos, WORK_KINDS, workTitle, YoloError } from "@useyolo/core";
 
 // The node's metadata (Agent Note 2026-10-25-metadata-plugins). Metadata
 // plugins say what an item is and describe that work; this module asks them.
@@ -206,10 +206,7 @@ function byLoadOrder(list) {
     for (const [key, value] of Object.entries(details)) {
       if (out[key] === undefined) out[key] = value;
       else if (key === "series" || key === "ids" || key === "show") out[key] = { ...value, ...out[key] };
-      else if (key === "people") {
-        const photos = new Map(value.filter((person) => person.photo).map((person) => [person.name.toLowerCase(), person.photo]));
-        out.people = out.people.map((person) => (person.photo || !photos.has(person.name.toLowerCase()) ? person : { ...person, photo: photos.get(person.name.toLowerCase()) }));
-      }
+      else if (key === "people") out.people = withPhotos(out.people, value);
     }
   }
   return out;

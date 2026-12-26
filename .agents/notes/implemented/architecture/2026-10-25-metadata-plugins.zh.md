@@ -102,11 +102,13 @@ B 站的分 P 是不同的条目（`?p=8` 是条目 id 的一部分），所以�
 
 节点用核心里 `normalizeDetails()` 旁边的 `mergeDetails(source, metadata)`，把片源的详情和被采用的元数据逐字段合并。哪一边优先，取决于片源描述的是作品本身，还是只是它的一份拷贝：
 
-- **知道作品的片源优先，元数据补缺。** `kind` 是作品（`movie`、`show`、`season` 或 `episode`）的片源条目，比如 Plex 的条目，保留它已有的每个字段；元数据补上它缺的字段、它没有的图片，并按名字给人物补上照片。有 Plex 的用户保留 Plex 精心整理的详情，再得到 Plex 没有的部分。
+- **知道作品的片源优先，元数据补缺。** `kind` 是作品（`movie`、`show`、`season` 或 `episode`）的片源条目，比如 Plex 的条目，保留它已有的每个字段；元数据补上它缺的字段、它没有的图片，并按[两个名字中的任意一个](#one-person-under-two-names)给人物补上照片。有 Plex 的用户保留 Plex 精心整理的详情，再得到 Plex 没有的部分。
 - **对投稿来说，匹配描述作品。** 其他种类（`video`、`live`）的片源条目在有记录被采用时，取用作品的简介、人物、类型、日期、年份、评分、剧集信息、所属的剧、id 和图片，并变成 `kind: "episode"` 或 `"movie"`。投稿自己的信息移到 `upload` 下：`{ title, description, channel, date, url, stats }`。条目的 `title` 变成作品的显示标题 `Nathan For You S1E8 — <分集标题>`，季集号不补零，和 Plex 插件给分集起标题的方式一样（核心里的 `workTitle()`）。
 - **只有身份、没有记录时，只改名字。** 模型认出、但没有插件确认的投稿（[第 6 步](#matching-an-item)）采用显示标题、`kind` 和 `series`，保留它自己的简介、人物和图片，自己的标题放在 `upload.title`。
 - **有些字段始终属于片源。** `duration`、`url`、`stats`、`progress`、音轨和字幕、章节和弹幕描述的是用户播放的这份拷贝，所以元数据从不替换它们。
-- **元数据插件之间按加载顺序决定。** 每个字段取最早拥有它的插件，所以手写的 NFO 胜过数据库，Wikipedia 用用户的语言写的剧集简介胜过 TVmaze 的英文简介。`series`、`show` 和 `ids` 也这样逐个子字段合并；前面的插件列出了某个人却没有照片时，后面的插件按名字给他补上照片。
+- **元数据插件之间按加载顺序决定。** 每个字段取最早拥有它的插件，所以手写的 NFO 胜过数据库，Wikipedia 用用户的语言写的剧集简介胜过 TVmaze 的英文简介。`series`、`show` 和 `ids` 也这样逐个子字段合并；前面的插件列出了某个人却没有照片时，后面的插件用同样的办法给他补上照片。
+
+<a id="one-person-under-two-names"></a>**同一个人的两个名字。** 英文媒体库写 "Emma Watson"，用中文查询的数据库写艾玛·沃森，只比较显示的名字时，媒体库里大多数演员都配不上照片。所以插件知道时会给出人物的 `originalName`（TMDB 的 `original_name`、Wikidata 的英文标签），核心里的 `withPhotos()` 比较双方的两个名字，忽略大小写、重音符号、空格和标点。只有一方有的名字配不上照片：不根据角色或演员表的顺序去猜。`mergeDetails()` 的结果里不带 `originalName`，因为没有屏幕显示它。
 
 `normalizeDetails()` 在已有的上限内保留人物的 `photo` 以及字段 `poster`、`backdrop`、`still`、`show`、`upload`、`ids` 和 `metadata`；图片是 http(s) URL 或条目的 artwork 路径。
 
@@ -139,7 +141,7 @@ B 站的分 P 是不同的条目（`?p=8` 是条目 id 的一部分），所以�
 ### 到达 /v1 和 get_item
 
 - **MCP `get_item`** 返回合并后的详情：上面的字段、带 `photo` 的人物，以及 `metadata: { plugin, id, confidence, origin: "auto" | "owner", from: "records" | "model", candidates?, attributions? }`，其中 `candidates` 列出未决的匹配，`attributions` 列出每个记录被采用的插件的声明，形如 `{ text, url? }`，最多 5 条，不重复。它的描述告诉智能体：`metadata.candidates` 不止一个时去问用户，再用 `match_item` 定下来。
-- **`GET /v1/library/items/:id`** 返回和 `get_item` 相同的对象，需要 `read` 权限，让屏幕能显示简介、演员表和背景图。`:id` 是任意 source key，网络视频的也可以。播放器的详情页（[`clients/player/src/details.js`](../../../../clients/player/src/details.js)）从播放器的信息按钮打开，显示图片、标题、一行元信息、简介和剧的简介、带照片的演员表、它播放的那份投稿（"This copy"）及其上传者，以及 `attributions` 里的每一条声明。
+- **`GET /v1/library/items/:id`** 返回和 `get_item` 相同的对象，需要 `read` 权限，让屏幕能显示简介、演员表和背景图。`:id` 是任意 source key，网络视频的也可以。播放器的详情页（[`clients/player/src/details.js`](../../../../clients/player/src/details.js)）从播放器的信息按钮打开，显示图片、标题、一行元信息、简介和剧的简介、带照片的演员表、它播放的那份投稿（"This copy"）及其上传者，以及 `attributions` 里的每一条声明。iPhone 和 iPad app 的详情页显示同样的演员照片、上传者和声明。类型和人物的职务沿用提供者的写法，常常是英文；每个客户端按一份短列表（`clients/player/src/labels.js`、`clients/apple/Shared/Labels.swift`）把常见的显示成自己的语言，其他的原样显示。
 - **媒体库列表**（`/internal/v1/library/:id/items`、`/library/items/:id/children` 和 `/library/search`）把匹配上的条目显示成它的作品：类型不是作品的条目（`video`，比如文件夹里的文件）在节点缓存里有匹配时，用作品的显示标题、`kind`、`series` 和 `poster`，并用作品的图片作为 `thumbnail`（这一集的剧照，否则用背景图或海报），替换片源自己的图，比如文件的一帧截图；没匹配上的条目保留自己的图。还没识别的条目按片源给的样子列出并排进队列，从不等待，所以媒体库的网格会随着队列的处理逐渐补全。片源自己知道作品的条目，比如 Plex 的，按原样列出，也不会为了列表去识别。
 - **`/internal/v1/metadata`** 在节点缓存里有匹配时，加上作品的显示标题、`series`（`{ title, season, episode }`）和 `poster`。控制面用这个标题给队列和播放列表里的条目命名。缓存里有匹配时，`/internal/v1/prepare` 打开的视频流也用同一个显示标题，所以播放状态和历史显示作品的名字。片源自己知道作品的条目，比如 Plex 的，在这两处都保留片源的标题，所以历史和队列里的名字与媒体库里一致；`series` 和 `poster` 还没有传到控制面，视频流的其他字段保持原来的形状。
 
@@ -167,7 +169,7 @@ TMDB 的 API 条款给每个开发者的是不可转让、不可再许可的非�
 | `@useyolo/metadata-local`（`plugins/metadata-local`，id 为 `local`） | 文件旁边的 `<base>.nfo` 或 `movie.nfo`，以及所在文件夹或上一级文件夹里的 `tvshow.nfo`；旁边的图片（`<base>-poster`、`poster`、`folder`、`cover`；`<base>-fanart`、`fanart`、`backdrop`；`<base>-thumb`）、剧所在文件夹的海报和背景图，以及 `.actors/First_Last.jpg` 里的演员照片；经 ffprobe 读取文件内嵌的 `show`、`season_number` 和 `episode_sort` 标签（`FFPROBE_PATH`，或 `ffprobe` 选项） | 需要 `subject.file`，所以服务同一台机器上的 Plex 插件和未来的文件夹、WebDAV 片源，不服务网络视频。NFO 以置信度 1 匹配，并把它的 `<uniqueid>` 传给后面的插件；内嵌标签给出置信度 0.9 的候选；只有图片时给出置信度 0.9、记录里只有图片的候选，用来补上片源缺的图片。不读内嵌的封面。候选 id 是 `f-<hash>`，在它的 `cacheDir` 里映射到路径，所以路径从不离开节点。不走网络 |
 | `@useyolo/metadata-wikimedia`（`plugins/metadata-wikimedia`，id 为 `wikimedia`） | Wikidata 的条目搜索、声明搜索和条目数据；Wikipedia 的页面摘要；Wikimedia Commons 的图片 | 按任何语言的名字找电影和剧（救援高手就是 *Nathan for You*，`Q10935299`），只保留"属于"（instance of）类别是电影或电视剧的条目；也通过 Wikidata 的声明搜索按 `imdb`、`tvmaze` 或 `tmdb` id 查找。把 `wikidata`、`imdb`、`tmdb`（`movie/<id>` 或 `tv/<id>`）、`tvmaze`、`bangumi` 和 `douban` 这些 id 传下去。完整地描述一部电影：用户语言的标题（`zh-CN` 先试 `zh-cn`，再试 `zh-hans` 的标签）、用这种语言的 Wikipedia 摘要（`zh-CN` 用 `zh-cn` 变体），没有时用英文、一张图片（条目文章的缩略图，没有时用 Wikidata 经 Commons 给出的图片）、最多 12 位演员和 3 位导演及其 Commons 上的照片、类型，并核对片长在 25% 以内。对一集只描述它所属的剧（`series`，剧的标题、简介、年份和海报，类型），这一集本身留给分集数据库。声明："Descriptions from Wikipedia under CC BY-SA 4.0; data from Wikidata."，链接到那篇文章。选项 `language`（否则 `YOLO_METADATA_LANGUAGE`，再否则 `en`） |
 | `@useyolo/metadata-tvmaze`（`plugins/metadata-tvmaze`，id 为 `tvmaze`） | TVmaze 的剧集搜索、按 IMDb 或 TheTVDB id 查找、带演员的剧集和按集号查分集 | 只有电视剧，只有英文。凭前面插件给的 `tvmaze`、`imdb` 或 `tvdb` id，这部剧是确定的（置信度 1），这一集仍要核对：这一季没有这一集得 0.3，片长差 15% 以上得 0.6；按名字时搜索剧集，最多核对三条记录。描述这一集：标题、简介、播出日期、剧照、剧的海报和简介、最多 12 位带照片的演员、类型、评分和 id。声明："TV data from TVmaze under CC BY-SA 4.0."，链接到这部剧的 TVmaze 页面。没有选项 |
-| `@useyolo/metadata-bangumi`（`plugins/metadata-bangumi`，id 为 `bangumi`） | Bangumi（bgm.tv）的条目搜索、条目、章节和角色接口 | 动画和三次元条目（类型 2 和 6），带中文标题和简介。Bangumi 把每一季存为单独的条目，所以第二季及以后按 `<名字> 第二季` 和 `<名字> Season 2` 搜索，条目是第几季从它的名字读出。在条目的章节列表里核对这一集，片长在 20% 以内（电影 25%）；Wikidata 给出的 `bangumi` id 让条目确定。只回答语言是中文或日文的用户（选项 `always` 让所有人都用）。描述时给出这一集的中文标题，条目的简介放在剧集上；一集的简介留给 TVmaze，因为 Bangumi 上一集自己的文字大多是制作人员名单；另有最多 12 位主角和配角及其声优的照片、作为类型的标签和评分。声明："Anime and show data from Bangumi (bgm.tv)."，链接到这个条目。选项为 `language` 和 `always` |
+| `@useyolo/metadata-bangumi`（`plugins/metadata-bangumi`，id 为 `bangumi`） | Bangumi（bgm.tv）的条目搜索、条目、章节和角色接口 | 动画和三次元条目（类型 2 和 6），带中文标题和简介。Bangumi 把每一季存为单独的条目，所以第二季及以后按 `<名字> 第二季` 和 `<名字> Season 2` 搜索，条目是第几季从它的名字读出。在条目的章节列表里核对这一集，片长在 20% 以内（电影 25%）；Wikidata 给出的 `bangumi` id 让条目确定。只回答语言是中文或日文的用户（选项 `always` 让所有人都用）。描述时给出这一集的中文标题，条目的简介放在剧集上；一集的简介留给 TVmaze，因为 Bangumi 上一集自己的文字大多是制作人员名单；另有最多 12 位主角和配角及其声优的照片、标签里表示类型的那些（用户也会标年份、国家和人名）和评分。声明："Anime and show data from Bangumi (bgm.tv)."，链接到这个条目。选项为 `language` 和 `always` |
 | `@useyolo/metadata-tmdb`（`plugins/metadata-tmdb`，id 为 `tmdb`） | TMDB 的按外部 id 查找、搜索、电影、剧集、季和集接口 | 先按作品的 `tmdb`、`imdb` 或 `tvdb` id 查找，否则按 identity 或线索里的名字搜索（最多核对三条记录），给名字和年份打分，检查这一季有没有这一集、片长差距在 15% 以内（电影 25%），给出 `movie/<id>` 和 `tv/<id>` 形式的 id。描述作品时带最多 12 位演员、导演、主创和编剧、一集的客串演员、类型、评分和图片。选项 `apiKey`（否则 `TMDB_API_KEY`）和 `language`（否则 `YOLO_METADATA_LANGUAGE`，再否则 `en`） |
 
 要联网的四个插件都用 `yolo.fetch` 发请求，所以用户的出口规则对它们同样有效（[出口代理层](2026-10-13-node-egress-proxy.zh.md)）。
@@ -184,7 +186,7 @@ TMDB 的 API 条款给每个开发者的是不可转让、不可再许可的非�
 
 `scripts/provider-names.js` 把 `metadata-local` 列为不指向服务商的目录，因为它读的是用户自己的文件；它给 `tmdb` 加上别名 `themoviedb`，给 `wikimedia` 加上别名 `wikipedia` 和 `wikidata`，所以服务代码里不能出现这些名字。
 
-Plex 插件把它的 guid（`imdb`、`tmdb`、`tvdb`，详情用 `includeGuids=1` 取得）作为 `ids` 传入，在 `Role.thumb` 是 http(s) URL 时把它作为演员的 `photo`，并在节点所在机器能读到时通过 `file()` 给出 part 的文件（[片源插件 API](2026-10-11-source-plugin-api.zh.md#the-official-plugins)）。文件夹片源通过 `file()` 给出它列出的每个文件，并在 `details()` 里给出一集所属的剧、季和集号（[文件夹片源](../feature/2026-10-26-folder-source.zh.md)）。
+Plex 插件把它的 guid（`imdb`、`tmdb`、`tvdb`，详情用 `includeGuids=1` 取得）作为 `ids` 传入，在演员和主创的 `thumb` 是 http(s) URL 时把它作为他们的 `photo`，并在节点所在机器能读到时通过 `file()` 给出 part 的文件（[片源插件 API](2026-10-11-source-plugin-api.zh.md#the-official-plugins)）。文件夹片源通过 `file()` 给出它列出的每个文件，并在 `details()` 里给出一集所属的剧、季和集号（[文件夹片源](../feature/2026-10-26-folder-source.zh.md)）。
 
 ## 曾考虑的替代方案
 

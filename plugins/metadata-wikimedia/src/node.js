@@ -164,7 +164,7 @@ export function createWikimediaMetadata({ fetch, cacheDir = null, language: pref
     const directorIds = values(entity, P.director).map((value) => value.id).slice(0, 3);
     const genreIds = values(entity, P.genre).map((value) => value.id).slice(0, 5);
     const named = await entities([...castIds, ...directorIds, ...genreIds], languages);
-    const person = (id, role) => (named[id] ? { name: label(named[id], languages), role, photo: commons(firstString(named[id], P.image), 185) } : null);
+    const person = (id, role) => (named[id] ? { name: label(named[id], languages), originalName: named[id].labels?.en?.value, role, photo: commons(firstString(named[id], P.image), 185) } : null);
     const genres = genreIds.map((id) => label(named[id], languages)).filter(Boolean);
     const poster = about?.picture ?? commons(firstString(entity, P.image), 342);
     const attribution = {
