@@ -1,9 +1,8 @@
 import { DANMAKU_DEFAULTS, danmakuSettingsPatch, normalizeDanmakuSettings } from "@useyolo/core";
 
 // This screen's danmaku settings (Agent Note 2026-10-13-danmaku): kept in
-// the browser, changed in the player's controls, the settings sheet, or by
-// an agent (the Hub's `danmaku` message). Both modes start from the same
-// defaults.
+// the browser, changed in the player's gear menu or by an agent (the Hub's
+// `danmaku` message). Both modes start from the same defaults.
 //
 // The browser keeps only the choices made on this screen, with `version: 2`,
 // so a screen follows the defaults for everything it never chose. Yolo 0.6.0

@@ -2,7 +2,6 @@ import { state } from "./state.js";
 import { t } from "./i18n.js";
 import { createMarquee } from "./marquee.js";
 import { holdSpeed, MIN_SPEED, nudgeSpeed, PRESETS, speedAt, speedFraction, speedName, stepSpeed } from "./playback-speed.js";
-import { trackScrollEdges } from "./scroll-edges.js";
 import { subtitlePictureBounds } from "./subtitle-layout.js";
 import { fmt } from "./utils.js";
 
@@ -12,8 +11,9 @@ import { fmt } from "./utils.js";
 // overlay, with no scrim over the picture: the top bar, previous ·
 // play/pause · next over the picture's centre, and on the bottom edge the
 // progress bar with every other control in a row under it, on the left;
-// each menu opens above its button. Another tap, 3 seconds of playing, or a
-// mouse leaving hides it. A pause (the owner's, an agent's, or the
+// each menu opens above its button. The row keeps what is used while
+// watching; the rest is in the gear's menu (player-menu.js). Another tap,
+// 3 seconds of playing, or a mouse leaving hides it. A pause (the owner's, an agent's, or the
 // system's) brings it up, and while paused it stays; waiting never does:
 // a stall, a seek's or a quality change's stream, a recovery, or the first
 // load leaves it as it was, with the small loading ring over the picture.
@@ -34,9 +34,6 @@ const settingsDialog = document.getElementById("settings");
 const btnCenterPlay = document.getElementById("btn-center-play");
 const btnPlay = document.getElementById("btn-play");
 
-// On a narrow screen the second pill scrolls; its edges fade where more
-// controls lie behind them.
-trackScrollEdges(document.getElementById("controls-actions"));
 const btnPrevious = document.getElementById("btn-previous");
 const btnNext = document.getElementById("btn-next");
 const btnBarPrevious = document.getElementById("btn-bar-previous");
@@ -64,10 +61,9 @@ const centerLoading = document.getElementById("center-loading");
 const centerRing = document.getElementById("center-spinner");
 const btnSubs = document.getElementById("btn-subs");
 const subsPanel = document.getElementById("subs-panel");
-const btnAudio = document.getElementById("btn-audio");
-const audioPanel = document.getElementById("audio-panel");
+const btnGear = document.getElementById("btn-player-settings");
+const playerMenu = document.getElementById("player-menu");
 const btnSpeed = document.getElementById("btn-speed");
-const speedPanel = document.getElementById("speed-panel");
 const speedCurrent = document.getElementById("speed-current");
 const speedSlider = document.getElementById("speed-slider");
 const speedFill = document.getElementById("speed-fill");
@@ -90,6 +86,7 @@ let actions = {
   onHoldSpeed: () => false,
   onSetSpeed: () => {},
   isTouchScreen: () => false,
+  onOpenMenu: () => {},
 };
 
 // --- Mouse or touch ------------------------------------------------------
@@ -173,11 +170,11 @@ function toggleControls() {
   else showControls();
 }
 
-const menuButtons = new Map([[subsPanel, btnSubs], [audioPanel, btnAudio], [speedPanel, btnSpeed]]);
+const menuButtons = new Map([[subsPanel, btnSubs], [playerMenu, btnGear]]);
 const menus = [...menuButtons.keys()];
 const menuOpen = () => menus.some((menu) => !menu.classList.contains("hidden"));
 
-function closeMenus() {
+export function closeMenus() {
   for (const menu of menus) menu.classList.add("hidden");
 }
 
@@ -203,11 +200,10 @@ function placeMenus() {
   for (const menu of menus) placeMenu(menu);
 }
 
-// Again when the window, a menu's contents, or the scrolling pill moves it.
+// Again when the window or a menu's contents move it.
 function watchMenus() {
   const resized = new ResizeObserver(placeMenus);
   for (const element of [app, ...menus]) resized.observe(element);
-  document.getElementById("controls-actions").addEventListener("scroll", placeMenus, { passive: true });
 }
 
 // One menu at a time over the bottom row.
@@ -495,9 +491,9 @@ function showRipple(side, seconds, at) {
 
 // A panel as on YouTube: the speed, a slider from 0.5× to the engine's
 // fastest (5× on the <video> engine, 3× on the canvas engine) on a
-// logarithmic scale, and a row of presets (playback-speed.js). Dragging
-// plays the speed as it goes, a few times a second. The button shows the
-// speed while it is not 1×. A live stream plays at the speed it is made,
+// logarithmic scale, and a row of presets (playback-speed.js), in the gear's
+// menu. Dragging plays the speed as it goes, a few times a second. The
+// menu's row shows the speed. A live stream plays at the speed it is made,
 // so it has none.
 const SPEED_APPLY_MS = 150;
 let speedDrag = null; // { id, speed }
@@ -577,21 +573,13 @@ function initSpeedPanel() {
     applySpeed(to, { now: true });
     showControls();
   });
-
-  btnSpeed.addEventListener("click", (event) => {
-    event.stopPropagation();
-    toggleMenu(speedPanel);
-  });
 }
 
 export function updateSpeedUI() {
   const speed = state.playbackSpeed;
   const { max, quietAbove } = state.speedLimits;
   btnSpeed.classList.toggle("hidden", state.isLive);
-  if (state.isLive) speedPanel.classList.add("hidden");
-  btnSpeed.classList.toggle("active", speed !== 1);
-  btnSpeed.querySelector(".speed-value").textContent = speed === 1 ? "" : speedName(speed);
-  btnSpeed.setAttribute("aria-label", speed === 1 ? t("Playback speed") : t("Playback speed {speed}", { speed: speedName(speed) }));
+  btnSpeed.querySelector(".menu-value").textContent = speedName(speed);
 
   const shown = shownSpeed();
   const at = `${(speedFraction(shown, max) * 100).toFixed(2)}%`;
@@ -687,7 +675,7 @@ const touchLike = (event) => event.pointerType !== "mouse" || actions.isTouchScr
 // the error panel, or the home screen.
 function onPicture(target) {
   return Boolean(state.player) && overlay.classList.contains("hidden")
-    && !target.closest("button, a, input, select, textarea, [role='slider'], #subs-panel, #audio-panel, #speed-panel, #playback-error, dialog");
+    && !target.closest("button, a, input, select, textarea, [role='slider'], #subs-panel, #player-menu, #playback-error, dialog");
 }
 
 function cancelGesture() {
@@ -870,6 +858,13 @@ function initKeys() {
       case "m":
         toggleMute();
         break;
+      case "Escape": {
+        const menu = menus.find((each) => !each.classList.contains("hidden"));
+        if (!menu) return;
+        closeMenus();
+        menuButtons.get(menu).focus();
+        break;
+      }
       // Shift+. and Shift+, as on YouTube.
       case ">":
         stepPlaybackSpeed(1);
@@ -904,6 +899,7 @@ export function isDraggingProgress() {
  * @param {(on: boolean) => boolean} [callbacks.onHoldSpeed]  false when a hold cannot speed up
  * @param {(speed: number) => void} [callbacks.onSetSpeed]  the owner's playback speed
  * @param {() => boolean} [callbacks.isTouchScreen]  a car's screen
+ * @param {() => void} [callbacks.onOpenMenu]  the gear is about to open its menu
  */
 export function initControls(callbacks) {
   actions = { ...actions, ...callbacks };
@@ -971,15 +967,17 @@ export function initControls(callbacks) {
     actions.onSeekToTime(Math.max(state.isLive ? state.liveStartTime : 0, target));
   });
 
-  // Subtitle and audio panel toggles
+  // The subtitle menu, and the gear's (player-menu.js)
   btnSubs.addEventListener("click", (e) => {
     e.stopPropagation();
     toggleMenu(subsPanel);
   });
 
-  btnAudio.addEventListener("click", (e) => {
+  btnGear.addEventListener("click", (e) => {
     e.stopPropagation();
-    toggleMenu(audioPanel);
+    if (playerMenu.classList.contains("hidden")) actions.onOpenMenu();
+    toggleMenu(playerMenu);
+    if (e.detail === 0 && !playerMenu.classList.contains("hidden")) playerMenu.querySelector(".menu-row:not(.hidden)")?.focus();
   });
 
   // Progress bar drag: the thumb grows and a bubble shows the time under it.

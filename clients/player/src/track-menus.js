@@ -2,18 +2,18 @@ import { state } from "./state.js";
 import { h } from "./dom.js";
 import { t } from "./i18n.js";
 import { setTracks } from "./playback.js";
-import { showPlaybackNotice } from "./controls.js";
+import { closeMenus, showPlaybackNotice } from "./controls.js";
+import { leaveView } from "./player-menu.js";
 
 // The player's subtitle and audio menus: their choices, drawn from the
 // tracks Yolo sent (state.tracks), with the chosen ones checked. controls.js
-// opens and closes them; a choice goes to Yolo, which saves it for the item
+// opens and closes them, the audio tracks' in the gear's menu; a choice goes to Yolo, which saves it for the item
 // and sends the tracks again.
 
 const btnSubs = document.getElementById("btn-subs");
 const subsPanel = document.getElementById("subs-panel");
 const subsList = document.getElementById("subs-list");
 const btnAudio = document.getElementById("btn-audio");
-const audioPanel = document.getElementById("audio-panel");
 const audioList = document.getElementById("audio-list");
 
 // A language's name in that language ("中文", "English", "日本語"), or "".
@@ -29,7 +29,7 @@ function nativeLanguageName(tag) {
 
 // One choice in a menu: pressed while it is chosen, which the check mark
 // shows (style.css).
-function choice({ label, detail = null, chosen, onChoose }) {
+export function choice({ label, detail = null, chosen, onChoose }) {
   return h("button", {
     type: "button",
     "aria-pressed": String(chosen),
@@ -92,16 +92,22 @@ async function chooseSubtitles(ids) {
   }
 }
 
+// The track that plays, on the menu's row.
+function showAudioName(track) {
+  btnAudio.querySelector(".menu-value").textContent = track ? track.name || track.language || t("Unknown") : "";
+}
+
 // Audio renditions inside the stream itself (an HLS playlist's), which the
 // <video> engine switches without a new stream; only when the source lists
 // no audio tracks of its own (Agent Note 2026-10-12-two-playback-engines).
 function updateRenditionUI(renditions) {
   btnAudio.classList.remove("hidden");
+  showAudioName(renditions.find((rendition) => rendition.active));
   audioList.replaceChildren(...renditions.map((rendition) => choice({
     label: h("span", {}, rendition.name || rendition.language || t("Unknown")),
     chosen: Boolean(rendition.active),
     onChoose: () => {
-      audioPanel.classList.add("hidden");
+      closeMenus();
       state.player?.selectAudioRendition?.(rendition.id);
       updateAudioUI();
     },
@@ -126,18 +132,19 @@ export function updateAudioUI() {
   // page may choose, it stays hidden.
   if (!hasTrackSelection) {
     btnAudio.classList.add("hidden");
-    audioPanel.classList.add("hidden");
+    leaveView("audio");
     return;
   }
   btnAudio.classList.remove("hidden");
 
   const active = state.tracks.selected?.audio ?? tracks.find((track) => track.default)?.id ?? null;
+  showAudioName(tracks.find((track) => String(active) === String(track.id)));
   audioList.replaceChildren(...tracks.map((track) => choice({
     label: h("span", {}, track.name || track.language || t("Unknown")),
     detail: track.detail,
     chosen: String(active) === String(track.id),
     onChoose: () => {
-      audioPanel.classList.add("hidden");
+      closeMenus();
       setTracks({ audio: track.id }).catch((error) => showPlaybackNotice(t("Could not change audio: {message}", { message: error.message })));
     },
   })));

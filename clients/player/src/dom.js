@@ -112,6 +112,24 @@ export function switchButton({ id, on, labelledBy, onToggle }) {
   }, h("span", { class: "switch-thumb", "aria-hidden": "true" }));
 }
 
+// Rows behind one row: its name and what it holds in a few words, which opens
+// in place. `opened` is the owner's set of open ones, so drawing the sheet
+// again keeps them.
+export function disclosure({ id, title, value = null, opened }, ...children) {
+  const element = h("details", { class: "disclosure", id },
+    h("summary", { class: "row row-link" },
+      h("span", { class: "row-title" }, title),
+      h("span", { class: "row-value" }, value),
+      h("span", { class: "row-chevron", html: icons.chevron })),
+    h("div", { class: "disclosure-body" }, children));
+  element.open = opened.has(id);
+  element.addEventListener("toggle", () => {
+    if (element.open) opened.add(id);
+    else opened.delete(id);
+  });
+  return element;
+}
+
 // One choice of a few: native radio inputs drawn as steps in one tile, so
 // arrow keys move between them and a form reads the choice by `name`. A
 // step's `content` (a letter at its size, an icon) replaces its label on

@@ -641,7 +641,7 @@ html, body {
 
 /* An open menu sits over the subtitles, as YouTube's settings do: centred
    above its button, it can reach the line under the picture's centre. */
-#controls:has(#subs-panel:not(.hidden), #audio-panel:not(.hidden), #speed-panel:not(.hidden)) {
+#controls:has(#subs-panel:not(.hidden), #player-menu:not(.hidden)) {
   z-index: 23;
 }
 
@@ -749,8 +749,19 @@ html, body {
   height: var(--player-icon);
 }
 
-/* Ask by voice, beside the title within the driver's reach in the car. */
-#btn-player-speak {
+/* Ask's one button in each place: the stars, or in the car, where it opens
+   already listening, a microphone (ask.js). */
+.icon-voice,
+[data-voice="true"] > .icon-ask {
+  display: none;
+}
+
+[data-voice="true"] > .icon-voice {
+  display: block;
+}
+
+/* Ask, beside the title within the driver's reach in the car. */
+#btn-player-ask {
   appearance: none;
   justify-content: center;
   width: var(--touch);
@@ -763,15 +774,15 @@ html, body {
   -webkit-tap-highlight-color: transparent;
 }
 
-#btn-player-speak:hover {
+#btn-player-ask:hover {
   background: linear-gradient(oklch(100% 0 0 / 0.08), oklch(100% 0 0 / 0.08)), var(--pill-fill);
 }
 
-#btn-player-speak:active {
+#btn-player-ask:active {
   background: linear-gradient(oklch(100% 0 0 / 0.14), oklch(100% 0 0 / 0.14)), var(--pill-fill);
 }
 
-#btn-player-speak svg {
+#btn-player-ask svg {
   width: var(--player-icon);
   height: var(--player-icon);
 }
@@ -857,19 +868,16 @@ html, body {
   gap: var(--space-1);
 }
 
-/* Share, while Yolo makes the link (main.js): held pressed, and past the
-   ring's own delay, the ring in place of the icon. */
-#btn-share {
+/* Share, while Yolo makes the link (main.js): past the ring's own delay,
+   the ring in place of the icon. */
+.menu-icon {
   position: relative;
+  display: flex;
 }
 
-#btn-share .loading-ring {
-  --ring-size: var(--player-icon);
+.menu-icon .loading-ring {
+  --ring-size: 22px;
   position: absolute;
-}
-
-#btn-share[aria-busy="true"] {
-  background: oklch(100% 0 0 / 0.14);
 }
 
 #btn-share[aria-busy="true"] svg {
@@ -972,7 +980,7 @@ html, body {
 }
 
 /* A menu or the error panel has the stage; the centre row steps aside. */
-#controls:has(#subs-panel:not(.hidden), #audio-panel:not(.hidden), #speed-panel:not(.hidden)) #controls-center,
+#controls:has(#subs-panel:not(.hidden), #player-menu:not(.hidden)) #controls-center,
 #app:has(#playback-error:not(.hidden)) #controls-center {
   opacity: 0;
   pointer-events: none;
@@ -1004,6 +1012,12 @@ html, body {
   height: var(--touch);
 }
 
+/* With a mouse the second pill sits at the right edge, as on YouTube's
+   desktop player; on a touch screen it stays within the driver's reach. */
+#app.mouse-controls #controls-row {
+  justify-content: space-between;
+}
+
 /* YouTube's pills: play, volume, and the time; then the rest. */
 .control-pill {
   flex: none;
@@ -1019,53 +1033,6 @@ html, body {
 
 #controls-left #time-display {
   padding: 0 var(--space-3) 0 var(--space-1);
-}
-
-/* Too narrow for every control (a phone, with danmaku, audio, and AirPlay
-   all offered): the second pill scrolls, every control a full touch target,
-   and an edge with more behind it fades out (scroll-edges.js), as the home
-   screen's rows do. Its tooltips would be clipped, so only up to here. */
-@property --fade-left {
-  syntax: "<length>";
-  inherits: false;
-  initial-value: 0px;
-}
-
-@property --fade-right {
-  syntax: "<length>";
-  inherits: false;
-  initial-value: 0px;
-}
-
-@media (max-width: 640px) {
-  #controls-actions {
-    --fade-left: 0px;
-    --fade-right: 0px;
-    flex: 0 1 auto;
-    min-width: 0;
-    overflow-x: auto;
-    overscroll-behavior-x: contain;
-    scrollbar-width: none;
-    -webkit-mask-image: linear-gradient(to right, transparent, #000 var(--fade-left), #000 calc(100% - var(--fade-right)), transparent);
-    mask-image: linear-gradient(to right, transparent, #000 var(--fade-left), #000 calc(100% - var(--fade-right)), transparent);
-    transition: --fade-left 150ms, --fade-right 150ms;
-  }
-
-  #controls-actions::-webkit-scrollbar {
-    display: none;
-  }
-
-  #controls-actions button {
-    flex: none;
-  }
-
-  #controls-actions.more-left {
-    --fade-left: var(--space-6);
-  }
-
-  #controls-actions.more-right {
-    --fade-right: var(--space-6);
-  }
 }
 
 /* Play and pause as the centre button shows them. */
@@ -1085,7 +1052,7 @@ html, body {
   }
 
   /* Not while a menu is open: it would sit between the menu and its button. */
-  #controls:not(:has(#subs-panel:not(.hidden), #audio-panel:not(.hidden), #speed-panel:not(.hidden))) .control-pill button:hover::after {
+  #controls:not(:has(#subs-panel:not(.hidden), #player-menu:not(.hidden))) .control-pill button:hover::after {
     content: attr(aria-label);
     position: absolute;
     bottom: calc(100% + var(--space-3));
@@ -1266,22 +1233,8 @@ html, body {
 
 /* --- Subtitle, audio, and speed menus (positions belong to the player) - */
 
-#btn-subs.active,
-#btn-danmaku.active,
-#btn-speed.active {
+#btn-subs.active {
   color: var(--accent);
-}
-
-/* The speed in the gauge's place while it is not Normal. */
-#btn-speed .speed-value {
-  font: 600 var(--fs-meta)/1 system-ui, sans-serif;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-#btn-speed.active svg,
-#btn-speed:not(.active) .speed-value {
-  display: none;
 }
 
 /* The CC fills and gains a bar while subtitles show. */
@@ -1294,22 +1247,11 @@ html, body {
   display: inline;
 }
 
-/* Danmaku's badge says whether it is on. */
-#btn-danmaku .danmaku-on,
-#btn-danmaku.active .danmaku-off {
-  display: none;
-}
-
-#btn-danmaku.active .danmaku-on {
-  display: inline;
-}
-
 /* Over the bottom bar, centred above the button that opened it and kept
    inside the gutters (controls.js sets --menu-left); frosted black over
    the video. Percentages are of #controls, the whole window. */
 #subs-panel,
-#audio-panel,
-#speed-panel {
+#player-menu {
   position: absolute;
   bottom: calc(var(--safe-bottom) + var(--player-row) + var(--space-2));
   left: var(--menu-left, var(--gutter));
@@ -1332,22 +1274,19 @@ html, body {
 
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   #subs-panel,
-  #audio-panel,
-  #speed-panel {
+  #player-menu {
     background: var(--surface-menu-solid);
   }
 }
 
 #subs-panel::-webkit-scrollbar,
-#audio-panel::-webkit-scrollbar,
-#speed-panel::-webkit-scrollbar {
+#player-menu::-webkit-scrollbar {
   width: 0;
   height: 0;
   display: none;
 }
 
-#subs-list button,
-#audio-list button {
+.menu-list button {
   display: grid;
   grid-template-columns: 16px 1fr;
   column-gap: var(--space-3);
@@ -1371,8 +1310,7 @@ html, body {
 }
 
 /* The check column; a second row holds the audio track's detail. */
-#subs-list button::before,
-#audio-list button::before {
+.menu-list button::before {
   content: "";
   grid-row: 1 / span 2;
   width: 16px;
@@ -1400,56 +1338,127 @@ html, body {
   vertical-align: 0.15em;
 }
 
-#subs-list button:hover,
-#audio-list button:hover {
+.menu-list button:hover {
   background: oklch(100% 0 0 / 0.06);
 }
 
-#subs-list button:active,
-#audio-list button:active {
+.menu-list button:active {
   background: oklch(100% 0 0 / 0.12);
 }
 
-#subs-list button[aria-pressed="true"],
-#audio-list button[aria-pressed="true"] {
+.menu-list button[aria-pressed="true"] {
   color: var(--text-primary);
 }
 
-#subs-list button[aria-pressed="true"]::before,
-#audio-list button[aria-pressed="true"]::before {
+.menu-list button[aria-pressed="true"]::before {
   background: currentColor;
   -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z'/%3E%3C/svg%3E") center / contain no-repeat;
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z'/%3E%3C/svg%3E") center / contain no-repeat;
 }
 
-#subs-list button span,
-#audio-list button span,
-#audio-list button small {
+.menu-list button span,
+.menu-list button small {
   grid-column: 2;
 }
 
-#audio-list button small {
+.menu-list button small {
   font-size: var(--fs-meta);
   color: var(--text-tertiary);
 }
 
-/* The speed panel: the speed over a slider, and the presets under it. */
-#speed-panel {
+/* The gear's menu: rows that name a setting and its value, each opening
+   its choices in the menu's place, under a row that goes back. */
+#player-menu {
   width: min(320px, calc(100% - 2 * var(--gutter)));
-  padding: var(--space-3) var(--space-4) var(--space-2);
 }
 
-#speed-header {
+.menu-row,
+.menu-back {
+  appearance: none;
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--space-4);
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: var(--touch);
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-s);
+  background: none;
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: var(--fs-body);
+  font-weight: 500;
+  line-height: 1.3;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 100ms;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.menu-row.hidden {
+  display: none;
+}
+
+.menu-row:hover,
+.menu-back:hover {
+  background: oklch(100% 0 0 / 0.06);
+}
+
+.menu-row:active,
+.menu-back:active {
+  background: oklch(100% 0 0 / 0.12);
+}
+
+:is(.menu-row, .menu-back) svg {
+  flex: none;
+  width: 22px;
+  height: 22px;
+}
+
+.menu-row .menu-chevron {
+  width: 18px;
+  height: 18px;
+  margin-left: calc(-1 * var(--space-2));
+  color: var(--text-tertiary);
+}
+
+.menu-label {
+  flex: none;
+}
+
+.menu-value {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
   color: var(--text-secondary);
   font-size: var(--fs-meta);
-  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.menu-back {
+  font-weight: 600;
+}
+
+.menu-note {
+  padding: var(--space-2) var(--space-3);
+  color: var(--text-secondary);
+  font-size: var(--fs-meta);
+  line-height: 1.4;
+}
+
+#danmaku-options {
+  padding: 0 var(--space-3) var(--space-2);
+}
+
+#speed-options {
+  padding: 0 var(--space-3) var(--space-1);
 }
 
 #speed-current {
+  text-align: center;
   color: var(--text-primary);
   font-size: var(--fs-heading);
   font-weight: 600;
@@ -1990,8 +1999,8 @@ html, body {
   color: var(--text-primary);
 }
 
-/* Ask by voice, beside Back within the driver's reach in the car. */
-#eps-speak {
+/* Ask, beside Back within the driver's reach in the car. */
+#eps-ask {
   color: var(--text-primary);
 }
 
@@ -3333,14 +3342,14 @@ dialog.instant[open] {
 .switch::before {
   content: "";
   position: absolute;
-  inset: 9px 4px;
+  inset: calc(50% - 11px) 4px;
   border-radius: var(--radius-full);
   background: oklch(100% 0 0 / 0.16);
 }
 
 .switch-thumb {
   position: absolute;
-  top: 12px;
+  top: calc(50% - 8px);
   left: 7px;
   width: 16px;
   height: 16px;
@@ -3471,6 +3480,34 @@ dialog.instant[open] {
   margin-left: auto;
   color: var(--text-tertiary);
   display: inline-flex;
+}
+
+/* Rows behind one row (dom.js disclosure()). */
+.disclosure > summary {
+  flex-wrap: nowrap;
+  list-style: none;
+  cursor: pointer;
+}
+
+.disclosure > summary::-webkit-details-marker {
+  display: none;
+}
+
+.disclosure > summary .row-title {
+  flex: 1;
+}
+
+.disclosure > summary .row-chevron {
+  margin-left: calc(-1 * var(--space-2));
+  transition: transform 150ms;
+}
+
+.disclosure[open] > summary .row-chevron {
+  transform: rotate(90deg);
+}
+
+.disclosure-body {
+  padding: 0 0 var(--space-3) var(--space-4);
 }
 
 .settings-end {
@@ -4673,8 +4710,7 @@ dialog.picker {
   }
 
   #subs-panel,
-  #audio-panel,
-  #speed-panel {
+  #player-menu {
     bottom: calc(var(--picture-inset, 0px) + var(--player-row) + var(--space-2));
     max-height: min(360px, calc(100% - var(--picture-inset, 0px) - var(--player-row) - env(safe-area-inset-top, 0px) - var(--space-4)));
   }
@@ -4698,8 +4734,7 @@ dialog.picker {
   #connection-status,
   #playback-notice,
   #subs-panel,
-  #audio-panel,
-  #speed-panel,
+  #player-menu,
   #controls-top,
   #controls-bottom {
     backdrop-filter: none;
@@ -4711,8 +4746,7 @@ dialog.picker {
   }
 
   #subs-panel,
-  #audio-panel,
-  #speed-panel,
+  #player-menu,
   .sheet-panel {
     backdrop-filter: none;
     background: var(--surface-menu-solid);
@@ -4734,7 +4768,7 @@ dialog.picker {
 
 /* A share link's page (share.js, Agent Note 2026-10-20-share-links): one
    item for a friend, with nothing of the owner's Yolo around it. */
-:root[data-share] :is(#btn-back, #btn-previous, #btn-next, #btn-bar-previous, #btn-bar-next, #btn-share, #btn-player-settings, #btn-playback-back, #now-playing, #device-picker) {
+:root[data-share] :is(#btn-back, #btn-previous, #btn-next, #btn-bar-previous, #btn-bar-next, #btn-share, #btn-playback-back, #now-playing, #device-picker) {
   display: none !important;
 }
 

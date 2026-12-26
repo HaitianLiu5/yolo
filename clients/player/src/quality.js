@@ -133,6 +133,9 @@ export function createQualityController({ now = () => Date.now(), policy = QUALI
   // The cap is a step down's that has not worked yet: this item plays at it,
   // and Yolo keeps it only when it has (`next`).
   let trial = false;
+  // The owner's own cap, which nothing here moves until they go back to Auto:
+  // undefined for Auto, null for the most the path carries, or kbps.
+  let chosen;
   let steadySince = 0;
   let observedAt = 0;
   let stream = null;
@@ -202,8 +205,37 @@ export function createQualityController({ now = () => Date.now(), policy = QUALI
      */
     requestCap(requestPath = undefined) {
       if (!known) return undefined;
+      if (chosen !== undefined) return chosen;
       if (requestPath !== undefined && path && requestPath !== path) return undefined;
       return startCap();
+    },
+
+    /** The owner's quality: undefined for Auto, null for the highest, or a cap in kbps. */
+    get chosen() {
+      return chosen;
+    },
+
+    /** The rungs the owner may choose: those under the playing path's ceiling. */
+    get choices() {
+      return ladder.filter((rung) => !positive(ceilingKbps) || rung < ceilingKbps);
+    },
+
+    /**
+     * The owner chose a quality. A cap is a new stream the caller asks for;
+     * Auto goes on from what plays.
+     * @param {number | null | undefined} value
+     */
+    choose(value) {
+      chosen = value;
+      pending = null;
+      next = null;
+      trial = false;
+      insufficientSince = 0;
+      headroomSince = 0;
+      if (value !== undefined) {
+        known = true;
+        cap = value;
+      }
     },
 
     /**
@@ -292,6 +324,7 @@ export function createQualityController({ now = () => Date.now(), policy = QUALI
       throughputKbps = 0, sampleCount = 0, bufferedAheadSeconds = 0, buffering = false, adaptive = false,
       sampleAgeMs = null, downloading = null, remainingSeconds = null, restBuffered = false, playbackRate = 1, stallsOnly = false,
     } = {}) {
+      if (chosen !== undefined) return null;
       const t = now();
       if (buffering) bufferingSince ||= t;
       else bufferingSince = 0;
@@ -378,6 +411,7 @@ export function createQualityController({ now = () => Date.now(), policy = QUALI
     snapshot() {
       return {
         cap,
+        chosen,
         known,
         ceilingKbps,
         path,
