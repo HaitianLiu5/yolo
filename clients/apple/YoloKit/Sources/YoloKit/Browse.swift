@@ -192,6 +192,7 @@ public struct MediaItem: Sendable, Hashable, Identifiable {
     guard let url = source?["url"]?.string, let host = URL(string: url)?.host()?.lowercased() else { return nil }
     let labels = host.split(separator: ".").map(String.init)
     for (domain, name) in Self.sites where host == domain || host.hasSuffix("." + domain) { return name }
+    if host.allSatisfy({ $0.isNumber || $0 == "." }) { return host }
     // The label before the domain's end: "video.example.co.uk" → Example.
     let ends: Set<String> = ["co", "com", "net", "org", "ac", "gov"]
     var index = labels.count - 2

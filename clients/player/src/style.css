@@ -2003,6 +2003,10 @@ html, body {
   color: var(--text-primary);
 }
 
+#eps-details {
+  color: var(--text-secondary);
+}
+
 /* --- Home header: the logo and Ask on the left, within the driver's reach in
    the car; search; settings ------------------------------------------------ */
 
@@ -4277,6 +4281,25 @@ dialog.picker {
   right: 6px;
 }
 
+.card-action-details {
+  top: 6px;
+  right: 6px;
+}
+
+.card-action-unfollow ~ .card-action-details {
+  top: auto;
+  right: auto;
+  bottom: 6px;
+  left: 6px;
+}
+
+/* What an item is can be asked with a mouse without editing the row. */
+@media (hover: hover) and (pointer: fine) {
+  .browse-card:hover .card-action-details {
+    display: flex;
+  }
+}
+
 /* What is on, when it starts, or that it is new, over a card's picture
    (feed-rows.js). */
 .card-badge {
@@ -4366,7 +4389,7 @@ dialog.picker {
   opacity: 0.3;
 }
 
-.browse-card.deleted .card-action {
+.browse-card.deleted .card-action.card-action {
   display: none;
 }
 
@@ -5330,6 +5353,10 @@ dialog.picker {
   margin: 0;
   font-size: var(--fs-meta);
   color: var(--text-secondary);
+}
+
+.details-play {
+  align-self: flex-start;
 }
 
 .details-description {

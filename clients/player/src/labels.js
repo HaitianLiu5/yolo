@@ -65,6 +65,9 @@ const ROLES = new Map(Object.entries({
   artist: t("Artist"),
 }));
 
+const RATINGS = new Map(Object.entries({ critics: t("Critics"), audience: t("Audience"), you: t("You") }));
+
 // In English a genre keeps its source's own spelling.
 export const genreName = (genre) => (language() === "en" ? genre : GENRES.get(genre.toLowerCase()) ?? genre);
 export const roleName = (role) => ROLES.get(role) ?? role;
+export const ratingName = (source) => RATINGS.get(source) ?? source;

@@ -699,6 +699,16 @@
         }
       }
     },
+    "Details" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "详情"
+          }
+        }
+      }
+    },
     "Device" : {
       "localizations" : {
         "zh-Hans" : {

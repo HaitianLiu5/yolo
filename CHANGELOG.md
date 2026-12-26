@@ -2,6 +2,28 @@
 
 Each release of Yolo has one section here, newest first. The prose says what changed for an owner; the `yolo-upgrade` block is what `npm run yolo -- upgrade` reads before it asks the owner for approval: the internal protocol, the D1 migrations the release adds, new Worker secrets and node settings, new Cloudflare resources, whether the node restarts, whether a rollback needs the database restored, and the actions only a person can take. The format and the release procedure are in [versions and releases](.agents/notes/implemented/process/2026-10-13-versions-and-releases.md).
 
+## v0.21.0 (2026-12-26)
+
+What an item is, before it plays, on every screen.
+
+- **A detail page on Apple TV.** A card opens its picture, description, ratings, cast, and episodes, with Play or Resume. Continue Watching, games, and the rows Yolo fills still play at a press, and a long press opens the page.
+- **Details on the web without playing.** A card's info button opens the same details the player's About shows, now with ratings and Play or Resume. It shows under a mouse, after a long press, and for a show beside its title.
+- **Cards say the same everywhere:** a web video's site, runtime, and when it last played, and how much of a show was watched.
+- **Upgrade order** is the usual one. There is no migration, and the protocols are unchanged. **Rollback** is the code alone.
+
+```yolo-upgrade
+{
+  "protocol": 1,
+  "migrations": [],
+  "secrets": [],
+  "settings": [],
+  "resources": [],
+  "node": "restart",
+  "rollback": "code",
+  "human": []
+}
+```
+
 ## v0.20.0 (2026-12-26)
 
 Titles follow the language each screen shows, everywhere it shows them.

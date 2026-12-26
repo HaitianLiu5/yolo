@@ -88,9 +88,9 @@ struct HomeScreen: View {
           .padding(.vertical, 40)
         }
       }
-      .navigationDestination(for: MediaItem.self) { show in EpisodesScreen(show: show) }
+      .navigationDestination(for: MediaItem.self) { item in ItemScreen(item: item) }
     }
-    .environment(\.openVersions) { path.append($0) }
+    .environment(\.openDetails) { path.append($0) }
     // The tabs show before the server is checked, and the browser after it.
     .task(id: model.screen) { await model.browser?.load() }
     // The rows Yolo fills by itself are asked for again while Home shows.
@@ -102,8 +102,8 @@ struct HomeScreen: View {
 }
 
 extension EnvironmentValues {
-  /// Opens a game's versions in the navigation stack around the card.
-  @Entry var openVersions: @MainActor (MediaItem) -> Void = { _ in }
+  /// Opens an item's page in the navigation stack around the card.
+  @Entry var openDetails: @MainActor (MediaItem) -> Void = { _ in }
 }
 
 /// One titled row of cards that scrolls sideways under focus.
@@ -112,6 +112,8 @@ struct Shelf: View {
   let title: Text
   let items: [MediaItem]
   let landscape: Bool
+  /// Its cards play at a press, as a show's episodes do on its page.
+  var plays = false
 
   var body: some View {
     VStack(alignment: .leading, spacing: 20) {
@@ -119,7 +121,7 @@ struct Shelf: View {
       ScrollView(.horizontal) {
         LazyHStack(alignment: .top, spacing: 48) {
           ForEach(items) { item in
-            ItemCard(item: item, landscape: landscape)
+            ItemCard(item: item, landscape: landscape, plays: plays)
           }
         }
         .padding(.horizontal, 80)
@@ -170,17 +172,22 @@ struct SkeletonCard: View {
 }
 
 /// A card: its picture with the progress and watched marks, then its title
-/// and one line about it. A show opens its episodes; anything else plays
-/// here, and a long press on a game offers its versions.
+/// and one line about it. It opens the item's page. In Continue Watching,
+/// among a show's episodes, and for a game a press plays it here at once,
+/// and a long press offers its page.
 struct ItemCard: View {
   @Environment(AppModel.self) private var model
-  @Environment(\.openVersions) private var openVersions
+  @Environment(\.openDetails) private var openDetails
   let item: MediaItem
   let landscape: Bool
   /// The Continue Watching card this is, which another screen may have.
   var card: ContinueItem?
+  /// A press plays it, where its page is not what the card is for.
+  var plays = false
 
-  private var progress: Double { card.map(model.continueProgress) ?? item.progress }
+  private var opensPage: Bool { item.opens || !(plays || card != nil || item.hasVersions || item.isLive) }
+
+  private var progress: Double { card.map(model.continueProgress) ?? item.shownProgress }
 
   private var size: CGSize { Self.size(landscape: landscape) }
 
@@ -190,19 +197,17 @@ struct ItemCard: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 12) {
-      if item.opens {
+      if opensPage {
         NavigationLink(value: item) { picture }.buttonStyle(.card)
       } else {
         Button { card?.session.map(model.continueHere) ?? model.play(item) } label: { picture }
           .buttonStyle(.card)
           .contextMenu {
-            if item.hasVersions {
-              Button("All Versions") { openVersions(item) }
-            }
+            Button(item.hasVersions ? "All Versions" : "Details") { openDetails(item) }
           }
       }
       Text(item.episodeTitle ?? item.title).font(.callout).lineLimit(1)
-      Text(card.map { model.continueLine($0) } ?? meta).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+      Text(card.map { model.continueLine($0) } ?? item.cardLine()).font(.caption).foregroundStyle(.secondary).lineLimit(1)
     }
     .frame(width: size.width)
   }
@@ -224,26 +229,6 @@ struct ItemCard: View {
           Image(systemName: "checkmark.circle.fill").font(.title3).foregroundStyle(.white, .black.opacity(0.5)).padding(10)
         }
       }
-  }
-
-  private var meta: String {
-    switch item.kind {
-    case .show:
-      return item.episodeCount ?? t("Series")
-    case .episode:
-      let number = [item.season.map { t("S\($0)") }, item.episode.map { t("E\($0)") }].compactMap { $0 }.joined(separator: " · ")
-      return [number.isEmpty ? nil : number, runtime].compactMap { $0 }.joined(separator: " · ")
-    case .event:
-      return item.eventLine ?? (item.isLive ? t("Live") : runtime ?? "")
-    default:
-      return [item.year.map(String.init), runtime].compactMap { $0 }.joined(separator: " · ")
-    }
-  }
-
-  private var runtime: String? {
-    guard let duration = item.duration, duration > 0 else { return nil }
-    let minutes = Int(duration / 60)
-    return minutes >= 60 ? t("\(minutes / 60) h \(minutes % 60) min") : t("\(max(1, minutes)) min")
   }
 }
 
@@ -282,12 +267,14 @@ struct FeedCard: View {
   @Environment(AppModel.self) private var model
   let item: FeedItem
   let say: (String) -> Void
+  @Environment(\.openDetails) private var openDetails
 
   var body: some View {
     VStack(alignment: .leading, spacing: 12) {
       Button(action: press) { picture }
         .buttonStyle(.card)
         .contextMenu {
+          Button(item.item.hasVersions ? "All Versions" : "Details") { openDetails(item.item) }
           Button("Not Interested") { model.browser?.notInterested(item) }
           if let why = item.why, let interest = why.interest {
             Button("Stop Following \(why.title)") { model.browser?.stopFollowing(interest) }
@@ -420,52 +407,6 @@ struct ArtworkView: View {
   }
 }
 
-/// A show's episodes, season by season.
-struct EpisodesScreen: View {
-  @Environment(AppModel.self) private var model
-  let show: MediaItem
-  @State private var title: String?
-  @State private var seasons: [Season] = []
-  @State private var error: String?
-  @State private var loaded = false
-
-  var body: some View {
-    ScrollView {
-      VStack(alignment: .leading, spacing: 40) {
-        Text(title ?? show.title).font(.largeTitle.bold()).padding(.horizontal, 80)
-        if let error {
-          Text(error).foregroundStyle(.secondary).padding(.horizontal, 80)
-        } else if !loaded {
-          SkeletonShelf(landscape: true)
-        }
-        ForEach(seasons) { season in
-          // A game's versions are choices of one thing, not a season's run.
-          Shelf(title: Text(show.hasVersions ? "Versions" : "Season \(season.number)"), items: season.episodes, landscape: true)
-        }
-      }
-      .padding(.vertical, 40)
-    }
-    .task {
-      guard let browser = model.browser else { return }
-      if let kept = browser.kept(childrenOf: show) { fill(kept) }
-      do {
-        fill(try await browser.children(of: show))
-      } catch where !Browser.cancelled(error) {
-        if seasons.isEmpty { self.error = Browser.describe(error, loading: .episodes) }
-      } catch {
-        return
-      }
-      loaded = true
-    }
-  }
-
-  private func fill(_ children: Browser.Children) {
-    title = children.title
-    seasons = Season.group(children.items)
-    loaded = true
-  }
-}
-
 /// Search the owner's libraries; a link plays as it is.
 struct SearchScreen: View {
   @Environment(AppModel.self) private var model
@@ -498,9 +439,9 @@ struct SearchScreen: View {
         .padding(80)
       }
       .searchable(text: $text, prompt: t("Movies, shows, or a video link"))
-      .navigationDestination(for: MediaItem.self) { show in EpisodesScreen(show: show) }
+      .navigationDestination(for: MediaItem.self) { item in ItemScreen(item: item) }
     }
-    .environment(\.openVersions) { path.append($0) }
+    .environment(\.openDetails) { path.append($0) }
     .task(id: [text, model.browser == nil ? "" : "ready"]) {
       let query = text.trimmingCharacters(in: .whitespaces)
       guard !query.isEmpty, link == nil, let browser = model.browser else {

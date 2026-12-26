@@ -518,6 +518,7 @@ const remote = createRemote({
   continueHere: continueOnThisScreen,
 });
 setBrowseContext({
+  details: (itemId, options) => void details.show(itemId, options),
   mode, remote, notify, remember: (patch) => homeCache.remember(patch), welcomed: whenWelcomed,
   // A tap's stream on its way here, under the loading screen (on-its-way.js):
   // `request` asks for `ref`'s item (its source, item id, or queue entry).

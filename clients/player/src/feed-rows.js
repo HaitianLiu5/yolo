@@ -146,6 +146,7 @@ function cardFor(item, section) {
     host.cardAction(card, { kind: "unfollow", label: t("Stop following {title}", { title: item.why.title }), icon: UNFOLLOW_ICON, onActivate: () => stopFollowing(item.why.interest) });
   }
   if (!item.live) {
+    host.detailsAction(card, { source: item.source, title: item.title, play: () => press(item.id) });
     host.cardAction(card, { kind: "queue", label: t("Add {title} to queue", { title: item.title }), icon: host.icons.queue, onActivate: () => host.addToQueue({ source: item.source }) });
   }
   host.primaryAction(card, { label: t("Play {title}", { title: item.title }), section, onActivate: () => press(item.id) });
