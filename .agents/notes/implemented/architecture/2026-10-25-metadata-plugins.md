@@ -112,7 +112,7 @@ The node merges the source's details with the applied metadata field by field, w
 |---|---|---|
 | An item's identification: the model's identity, and the applied candidates or the unresolved ones, by source key, checked against a hash of the Subject | The node, `.media-cache/metadata/` | 30 days when matched; 3 days when unmatched, so an upload that a database adds later still matches |
 | The model's identity of an item, a run's other parts included | The node, `.media-cache/metadata/` | 30 days |
-| A plugin's `lookup` of one work in one language | The node, `.media-cache/metadata/` | 7 days |
+| A plugin's `lookup` of one work in one language | The node, `.media-cache/metadata/` | 7 days, or until a release raises `LOOKUP_FORMAT`; an old answer still serves a play or a listing while it is looked up again in the background, and details when its database is away |
 | The API answers of Wikidata and Wikipedia, TVmaze, Bangumi, and TMDB | Each plugin's `cacheDir` | 30 days |
 | Remote pictures | Not stored: the node's thumbnail fetch keeps them in memory ([node's internal API](2026-10-07-node-internal-api.md)) | Its memory budget |
 | The owner's pinned or refused match for an item | D1, `item_matches` (migration `0013`): `user_id`, `source_key`, `plugin`, `candidate` (JSON), `created_at`; `plugin` and `candidate` null for a refusal | Until the owner changes it |

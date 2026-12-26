@@ -1,6 +1,6 @@
 {
   "name": "@useyolo/control",
-  "version": "0.18.3",
+  "version": "0.18.4",
   "private": true,
   "license": "MIT",
   "type": "module",
@@ -14,11 +14,11 @@
     "db:migrate:local": "wrangler d1 migrations apply yolo --local"
   },
   "devDependencies": {
-    "@useyolo/plugin-api": "0.18.3",
+    "@useyolo/plugin-api": "0.18.4",
     "wrangler": "^4.149.0"
   },
   "dependencies": {
-    "@useyolo/core": "0.18.3",
+    "@useyolo/core": "0.18.4",
     "@cloudflare/workers-oauth-provider": "^1.2.3",
     "@modelcontextprotocol/server": "2.3.1",
     "@simplewebauthn/server": "^14.0.3",
