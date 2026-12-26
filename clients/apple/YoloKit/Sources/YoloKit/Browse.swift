@@ -87,6 +87,8 @@ public struct MediaItem: Sendable, Hashable, Identifiable {
   public let episodes: Int?
   public let watchedEpisodes: Int?
   public let updatedAt: Date?
+  /// The screen that played a history entry last.
+  public let deviceId: String?
   /// What a game or another dated event is.
   public let event: EventInfo?
   /// A version of a game that plays live.
@@ -130,6 +132,7 @@ public struct MediaItem: Sendable, Hashable, Identifiable {
     episode = json["episode"]?.int
     episodes = json["episodes"]?.int
     watchedEpisodes = json["watchedEpisodes"]?.int
+    deviceId = json["deviceId"]?.string
     updatedAt = json["updatedAt"]?.number.map { Date(timeIntervalSince1970: $0 / 1000) }
     if let watched = json["watched"]?.bool {
       self.watched = watched

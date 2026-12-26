@@ -53,7 +53,8 @@ struct RootView: View {
         PlayerScreen(
           playback: model.player, previews: model.previews, caption: model.player.caption,
           seek: { model.seekHere(to: $0) }, close: { model.leftPlayer() }, tracks: model.player.tracks,
-          chooseSubtitles: { model.chooseSubtitles($0) }, chooseAudio: { model.chooseAudio($0) }, share: { model.share() },
+          chooseSubtitles: { model.chooseSubtitles($0) }, chooseAudio: { model.chooseAudio($0) },
+          chosenQuality: model.chosenQuality, qualityChoices: model.qualityChoices, chooseQuality: { model.chooseQuality($0) }, share: { model.share() },
           moveTargets: model.moveTargets, move: { model.move(to: $0) },
           danmaku: model.danmaku, danmakuSettings: model.danmaku.settings, danmakuAvailable: model.danmaku.available,
           changeDanmaku: { model.changeDanmaku($0) }

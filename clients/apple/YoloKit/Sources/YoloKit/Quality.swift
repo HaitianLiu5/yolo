@@ -147,6 +147,8 @@ public struct QualityController: Sendable {
     chosen = cap
     pending = nil
     next = nil
+    trial = false
+    eagerSince = nil
     insufficientSince = nil
     bufferingSince = nil
     comfortableSince = nil
@@ -157,7 +159,7 @@ public struct QualityController: Sendable {
   }
 
   /// A new stream's `limits` and `profile`, and the media path it came by
-  /// (`lan`, `wan`, `relay`), at `now` (seconds).
+  /// (`lan`, `tailnet`, `wan`, `relay`), at `now` (seconds).
   public mutating func load(limits: JSONValue?, profile: JSONValue?, isLive: Bool, item: String?, path: String? = nil, now: Double) {
     if item != self.item {
       floor = nil
@@ -175,7 +177,7 @@ public struct QualityController: Sendable {
       floor = video
     }
     self.item = item
-    self.path = ["lan", "wan", "relay"].contains(path) ? path : nil
+    self.path = ["lan", "tailnet", "wan", "relay"].contains(path) ? path : nil
     pending = nil
     next = nil
     if let limits, limits.object != nil {

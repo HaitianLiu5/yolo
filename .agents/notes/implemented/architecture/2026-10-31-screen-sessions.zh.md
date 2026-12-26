@@ -85,7 +85,7 @@ Hub 仍然是每个 owner 一个 Durable Object（[`hub-core.js`](../../../../se
 
 一个条目只有一张卡片。带 `handedTo` 的会话不提供：接手它的那块屏现在拥有这个条目，再接手旧会话会从旧位置重新开始，而那块屏还在继续播放。同一档案在同一条目上的多个会话，只提供最新的一个。一条历史在两种情况下带上会话：那块屏是最后播放这个条目的屏（记录的 `deviceId`），或者它正在播放；否则历史里的位置更新，卡片从历史续播。这个档案的会话如果没有对应的历史记录，只在播放时显示，所以从历史里移除的条目不会因为一个停在暂停的会话又冒出来；已经打开的首页在这样的会话开始时会重新读取历史，所以那块屏暂停后卡片还在。另一个档案的会话最多三个，各有自己的卡片并写出档案名，因为它的进度不算这个档案的。直播条目的卡片只在会话使用中才写"直播"：离开一段时间的直播可能已经结束了（[赛事片库](../feature/2026-11-06-event-libraries.zh.md)）。report 只就地更新卡片的文字和进度，不会改变两块都在播放的屏的先后顺序。
 
-Apple 的两个 app 仍把这些会话单独放在 Home 的第一行"从另一块屏幕继续"，最多三个，新的在前，下面的历史各行不再显示它们（[`Sessions.swift`](../../../../clients/apple/YoloKit/Sources/YoloKit/Sessions.swift) 的 `continueCandidates()` 和 `notOffered()`）；之后要改成和播放器一样的一行。
+Apple 的两个 app 也是这样一行，由 [`Sessions.swift`](../../../../clients/apple/YoloKit/Sources/YoloKit/Sessions.swift) 的 `continueWatching()` 生成。
 
 这一行预热最前面的几个条目，其中的会话从它会开始的位置预热：`POST /v1/playback/warm` 除了来源，也接受 `{ source, startTime }` 项，节点把起点作为 `startTime` 传给插件的 `warm()`（这是新增字段，按来源键放在 `startTimes` 里，不升级 `NODE_PROTOCOL`）。
 
@@ -183,7 +183,7 @@ Apple TV 和 iPhone、iPad app 通过 YoloKit 使用协议 2（[Apple TV 客户�
 
 - [`Sessions.swift`](../../../../clients/apple/YoloKit/Sources/YoloKit/Sessions.swift) 从 welcome、每条 `state` 和 `devices` 里保存本屏的会话和按设备 id 存放的其他会话，以及档案，和 `store.js` 一样：`continueCandidates()` 和"在用"遵循播放器的规则，`moveTargets` 是其他在线、能播放的屏，`BusyScreen` 读取 `screen_busy` 拒绝，`transfer(to:from:replace:)` 就是 `PUT /v1/playback/device`。
 - 两个 app 共用的 [`AppModel.swift`](../../../../clients/apple/Shared/AppModel.swift) 只补齐本屏自己的会话：带 `handedTo` 的 `state` 或 welcome 会关掉播放器，不汇报，也不续播；不是 `replaced` 的 `deactivate` 不算数；不显示别的屏的 `queue`。
-- 两个 app 的 Home 都以"从另一块屏幕继续"开头；第一个会话正是接手了这块屏自己会话的那个时，标题下另起一行写"已在……上继续"；第一个会话会被预热；播放器的"移到"（电视的进度条菜单、手机的顶部栏）遇到 `screen_busy` 先问，再发 `replace: true`。
+- 两个 app 的 Home 只有一行“继续观看”，没有单独的会话行：[`Sessions.swift`](../../../../clients/apple/YoloKit/Sources/YoloKit/Sessions.swift) 的 `continueWatching()` 把其他屏正在播的排在最前，顺序不随它们的 report 变化，后面是观看记录，每个条目一张卡片。条目正在另一块屏的会话里时，卡片写出屏名，按下去就在这里接着那个会话，带上音轨和队列；其他卡片从 Yolo 记的位置播放。别的档案的会话会带上档案名。在这样的条目的详情页按“播放”，也是接着那个会话。第一个会话会被预热；另一块屏开始播新东西时，重新读取观看记录。播放器的“移到”（电视的进度条菜单、手机的设置菜单）遇到 `screen_busy` 先问，再发 `replace: true`。
 
 ## 备选方案
 

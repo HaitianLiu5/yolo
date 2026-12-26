@@ -39,7 +39,7 @@ struct DetailScreen: View {
         }
         .padding(.horizontal, CardsAcross.margin)
         HStack(spacing: 12) {
-          PlayButton(position: position, duration: duration) { model.play(item) }
+          PlayButton(position: position, duration: duration) { model.resume(item) }
           if downloadable { DownloadButton(item: item) }
         }
         .frame(maxWidth: 480)
