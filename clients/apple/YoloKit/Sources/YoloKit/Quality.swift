@@ -91,6 +91,8 @@ public struct QualityController: Sendable {
   private var videoKbps: Double?
   private var audioKbps = defaultAudioKbps
   private var live = false
+  /// The source's own video: no higher cap brings a better one.
+  private var original = false
   private var path: String?
   /// A step up kept for the next stream: `.some(nil)` for no cap, nil for
   /// none since this stream started.
@@ -194,6 +196,7 @@ public struct QualityController: Sendable {
     videoKbps = profile?["videoKbps"]?.number
     audioKbps = profile?["audioKbps"]?.number ?? Self.defaultAudioKbps
     live = isLive
+    original = profile?["original"]?.bool == true
     startedAt = now
     // A step's stream tries its rate, and so does a new stream of the item at
     // that rate (a seek's, a recovery's).
@@ -263,7 +266,7 @@ public struct QualityController: Sendable {
     }
 
     // Up now: a stream far below what the link carries.
-    if let cap, !live, !stale, video > 0, !sample.adaptive, !sample.buffering, sample.sampleCount >= Self.upMinSamples, sample.bufferedAhead >= Self.eagerBuffer,
+    if let cap, !live, !original, !stale, video > 0, !sample.adaptive, !sample.buffering, sample.sampleCount >= Self.upMinSamples, sample.bufferedAhead >= Self.eagerBuffer,
        video >= Double(cap) * Self.eagerFilledShare, eagerSteps < Self.eagerPerItem,
        lastDownAt.map({ now - $0 >= Self.eagerAfterDown }) ?? true {
       eagerKbps = min(eagerKbps, sample.throughputKbps)

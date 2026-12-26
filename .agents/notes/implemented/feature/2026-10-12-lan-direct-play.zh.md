@@ -148,7 +148,7 @@ Yolo 采用 Plex 的形态（私有地址的公网域名、真实证书、探测
 - **直接播放：**编码设备能解码的 MP4，按字节范围提供。Matroska 从不直接播放，因为 Chrome 没有给出支持的文档，Safari 也不支持。
 - **重新封装：**设备不接受容器、但能解码编码。Plex 用它的直接串流完成。ffmpeg 的流复制改变容器时“with no quality loss”，但“might not work in some cases”（[ffmpeg](https://ffmpeg.org/ffmpeg.html)）；它的 HLS 复用器在 `hls_time` 之后“on the next key frame”切分片（[格式](https://ffmpeg.org/ffmpeg-formats.html)），而 Apple 要求每个分片都以 IDR 帧开头，并要求 HEVC 用 fMP4 而不是 MPEG-TS 承载。
 - **只转音频：**复制视频，把音频转成 AAC，用于 DTS、TrueHD，以及 Safari 以外的 AC-3 或 E-AC-3。
-- **转码：**设备不能解码的视频（Chrome 在没有硬件解码器时的 HEVC、较旧 Apple 设备上的 AV1、10 位视频、HDR）、需要烧录的图形字幕（PGS 或 VobSub，因为浏览器只绘制 WebVTT），或者码率超过流的上限。
+- **转码：**设备不能解码的视频（Chrome 在没有硬件解码器时的 HEVC、较旧 Apple 设备上的 AV1、HEVC 以外的 10 位视频、HDR）、需要烧录的图形字幕（PGS 或 VobSub，因为浏览器只绘制 WebVTT），或者码率超过流的上限。
 
 车上的能力描述是 canvas 上的 720p H.264 和 AAC，所以它只对本来就在这个范围内的片源直接播放，例如许多 yt-dlp 格式。其他情况下，局域网路径能为车省掉经家里上行带宽的这一跳，但省不掉转码。
 

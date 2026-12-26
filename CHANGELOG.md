@@ -2,6 +2,29 @@
 
 Each release of Yolo has one section here, newest first. The prose says what changed for an owner; the `yolo-upgrade` block is what `npm run yolo -- upgrade` reads before it asks the owner for approval: the internal protocol, the D1 migrations the release adds, new Worker secrets and node settings, new Cloudflare resources, whether the node restarts, whether a rollback needs the database restored, and the actions only a person can take. The format and the release procedure are in [versions and releases](.agents/notes/implemented/process/2026-10-13-versions-and-releases.md).
 
+## v0.19.0 (2026-12-26)
+
+Films start at the best picture the screen can show, where the connection carries it.
+
+- **Over Tailscale, from the first frame.** A screen now measures the connection before it plays, instead of starting at 720p and rising. On a fast one, a 4K film from Plex starts at 1440p or 4K, as the screen is.
+- **The original where it fits.** When a screen can play a Plex item's own video and the path carries its bitrate, Plex sends it untouched, through the relay too. A 1080p episode at 4 Mbps no longer turns into 720p.
+- **4K in HEVC** for browsers and Apple devices that decode it. Other 4K screens get 1440p of some films, where Plex made only 1080p. HDR films are still shown in SDR.
+- **Without history**, a screen away from home starts at 4.8 Mbps instead of 4, except in a car. A slow connection may stall once before it steps down.
+- **Upgrade order** is the usual one. There is no migration, and the protocols are unchanged. **Rollback** is the code alone.
+
+```yolo-upgrade
+{
+  "protocol": 1,
+  "migrations": [],
+  "secrets": [],
+  "settings": [],
+  "resources": [],
+  "node": "restart",
+  "rollback": "code",
+  "human": []
+}
+```
+
 ## v0.18.5 (2026-12-26)
 
 The details page reads in the language each screen shows, whatever language the library is in.

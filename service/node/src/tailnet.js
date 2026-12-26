@@ -63,6 +63,7 @@ export function createTailnet({
     port,
     addresses: () => [address()],
     media,
+    speed: true,
     refusePeer: (peer) => (isTailnetIPv4(peer) ? null : new YoloError("forbidden", "Only devices on the tailnet")),
     logger,
     now,

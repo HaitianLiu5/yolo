@@ -1,4 +1,4 @@
-import { createPrivateKey, createPublicKey, generateKeyPairSync, X509Certificate } from "node:crypto";
+import { createPrivateKey, createPublicKey, generateKeyPairSync, randomBytes, X509Certificate } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { createServer as createHttpsServer } from "node:https";
 import { isIP } from "node:net";
@@ -21,7 +21,9 @@ import { silentLogger } from "./log.js";
 // certificate for that address that the node obtains (wan.js).
 //
 // A listener serves `GET`/`HEAD` under `/m/{token}/…` through the media
-// pipeline, CORS preflights, and `GET /edge/probe`, and nothing else; the
+// pipeline, CORS preflights, and `GET /edge/probe`, and nothing else (the
+// tailnet's, which only the owner's devices reach, also `GET /edge/speed`,
+// bytes a screen times to learn what the path carries); the
 // internal API stays on the loopback listener and owner pairing codes on the
 // Unix socket. The media token in the path is the only credential. A request
 // whose Host or TLS server name is not the listener's own name gets 421.
@@ -37,6 +39,22 @@ import { silentLogger } from "./log.js";
 export const NAME = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/;
 const EXPOSED_HEADERS = "Content-Range, Accept-Ranges, Content-Length, ETag, X-Yolo-Error-Code";
 const ALLOWED_REQUEST_HEADERS = "Range";
+// What `GET /edge/speed` sends for a screen to time, unless `bytes` asks for
+// less: enough for over half a second at 100 Mbps, in noise no layer compresses.
+const SPEED_BYTES = 8 * 1024 * 1024;
+let noise = null;
+function speedBody(bytes) {
+  noise ??= randomBytes(64 * 1024);
+  let left = bytes;
+  return new ReadableStream({
+    pull(controller) {
+      const part = noise.subarray(0, Math.min(left, noise.length));
+      controller.enqueue(new Uint8Array(part));
+      left -= part.length;
+      if (left <= 0) controller.close();
+    },
+  });
+}
 
 export function originOf(value) {
   try {
@@ -93,10 +111,11 @@ function edgeHeaders(response, allowOrigin, { byAddress = false, requestOrigin =
  * @param {object} options
  * @param {"lan"|"tailnet"|"wan"} options.path
  * @param {() => { name: string|null, hosts: string[], allowOrigin: string|null }} options.config
+ * @param {boolean} [options.speed]  answer `GET /edge/speed`
  * @param {(address: string) => YoloError | null} [options.refusePeer]  why a peer may not use the listener
  * @param {(answer: { peer, method, media, status, ms, bytes }) => void} [options.onAnswer]  after each answer
  */
-export function createEdgeApp({ path, config, media, refusePeer = () => null, onAnswer = () => {}, now = () => Date.now() }) {
+export function createEdgeApp({ path, config, media, speed = false, refusePeer = () => null, onAnswer = () => {}, now = () => Date.now() }) {
   const app = new Hono();
   // A listener known by address refuses with an empty body.
   const byAddress = () => isIP(config().name || "") !== 0;
@@ -139,6 +158,16 @@ export function createEdgeApp({ path, config, media, refusePeer = () => null, on
   app.get("/edge/probe", (c) => (byAddress() && c.req.header("origin") !== config().allowOrigin
     ? refuse(404)
     : json(200, { ok: true, name: config().name, path })));
+  if (speed) {
+    app.options("/edge/speed", preflight);
+    app.get("/edge/speed", (c) => {
+      const asked = Math.floor(Number(c.req.query("bytes")));
+      const bytes = asked > 0 ? Math.min(asked, SPEED_BYTES) : SPEED_BYTES;
+      return new Response(speedBody(bytes), {
+        headers: { "content-type": "application/octet-stream", "content-length": String(bytes), "cache-control": "no-store" },
+      });
+    });
+  }
   app.all("/m/*", (c) => (c.req.method === "OPTIONS" ? preflight() : media.handle(c.req.raw)));
   app.notFound(() => refuse(404, new YoloError("not_found", "No such endpoint on this listener")));
   return app;
@@ -166,6 +195,7 @@ export function createEdgeListener({
   port,
   addresses,
   media,
+  speed = false,
   hosts = (name) => [name, `${name}:${port}`],
   origin = (name) => `https://${name}${port === 443 ? "" : `:${port}`}`,
   refusePeer,
@@ -244,7 +274,7 @@ export function createEdgeListener({
   }
 
   async function startServer(address) {
-    const app = createEdgeApp({ path, config: current, media, refusePeer, onAnswer, now });
+    const app = createEdgeApp({ path, config: current, media, speed, refusePeer, onAnswer, now });
     const certificate = chain ? { key: keyPem(), cert: chain } : {};
     const next = createAdaptorServer({ fetch: app.fetch, createServer, serverOptions: { ...serverOptions(current), ...contextOptions, ...certificate } });
     tune(next, current);

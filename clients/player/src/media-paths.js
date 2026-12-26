@@ -23,6 +23,10 @@ import { readStored, writeStored } from "./stored.js";
 //   (Agent Note 2026-12-26-tailnet-direct-play), which only the owner's
 //   devices on the same tailnet reach. The browser counts it as the local
 //   network, so it follows the same switch and permission as `lan`.
+//   Its bandwidth is measured before the screen settles on it: a stream that
+//   a source transcodes comes no faster than it is made, so playing says
+//   little about the path. The Hub starts streams there
+//   (Agent Note 2026-10-11-adaptive-quality).
 // - `wan` resolves to a public address: no permission and no switch.
 //   Without a domain it is the home's public address itself, and a screen
 //   at home reaches it only where the router loops back to its own address
@@ -64,6 +68,11 @@ export const PROMPT_PROBE_TIMEOUT_MS = 60_000;
 export const REPROBE_AFTER_FAILURE_MS = 30_000;
 // The longest a play waits for probes on a network the screen has not seen.
 const PLAY_PROBE_WAIT_MS = 1_000;
+// A measurement of the tailnet's bandwidth: how long it reads, what it skips
+// while the connection speeds up, and how long its answer stands.
+const SPEED_READ_MS = 1_200;
+const SPEED_SKIP_BYTES = 512 * 1024;
+const SPEED_KEPT_MS = 10 * 60_000;
 // The path each network's last complete round took: { [network]: { path, at } }.
 const LAST_PATHS_KEY = "yolo.paths.last";
 const LAST_PATHS_KEPT = 8;
@@ -99,10 +108,47 @@ export function probeFailure(error, { path = "lan", permission, notAfter, now })
 }
 
 /**
+ * What a path carries, in kbps, from the bytes of its `/edge/speed`, or null
+ * when it did not say: an older node has no such answer.
+ */
+export async function measureSpeed(origin, { fetchImpl, now, readMs = SPEED_READ_MS }) {
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), readMs);
+  let since = null;
+  let skipped = 0;
+  let bytes = 0;
+  let last = 0;
+  try {
+    const response = await fetchImpl(`${origin}/edge/speed`, { cache: "no-store", credentials: "omit", mode: "cors", signal: stop.signal });
+    if (!response.ok || !response.body) return null;
+    const reader = response.body.getReader();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (since == null) {
+        skipped += value.length;
+        if (skipped >= SPEED_SKIP_BYTES) since = now();
+      } else {
+        bytes += value.length;
+        last = now();
+      }
+    }
+  } catch {
+    // Out of time: what came until then is the measurement.
+  } finally {
+    clearTimeout(timer);
+  }
+  const ms = last - (since ?? 0);
+  if (since == null) return skipped ? Math.round((skipped * 8) / readMs) : null;
+  return ms > 0 ? Math.round((bytes * 8) / ms) : null;
+}
+
+/**
  * @param {object} options
  * @param {(message: object) => boolean} options.send  the realtime channel's send
  * @param {(type: string, fields: object) => void} [options.record]  device telemetry
  * @param {() => void} [options.onChange]  the path or a probe changed
+ * @param {() => boolean} [options.playing]  whether a stream plays here now
  * @param {() => boolean} [options.lanByDefault]  whether the home network is
  *   on for a screen whose owner never chose (false in the car)
  */
@@ -110,6 +156,7 @@ export function createMediaPaths({
   send,
   record = () => {},
   onChange = () => {},
+  playing = () => false,
   lanByDefault = () => true,
   win = globalThis,
   fetchImpl = (...args) => globalThis.fetch(...args),
@@ -137,6 +184,8 @@ export function createMediaPaths({
   let playReady = Promise.resolve();
   let pending = null;
   let retryTimer = null;
+  // The tailnet's last measured bandwidth: { origin, kbps, at }.
+  let speed = null;
 
   const emit = (type, fields) => {
     try {
@@ -160,7 +209,7 @@ export function createMediaPaths({
     decided = true;
     const probeOutcomes = outcomes();
     const hairpin = listeners.wan?.home ? probes.wan?.hairpin ?? null : null;
-    if (changed || announce) send({ type: "network", path: next, reason, probes: probeOutcomes, ...(hairpin ? { hairpin } : {}) });
+    if (changed || announce) send({ type: "network", path: next, reason, probes: probeOutcomes, ...(hairpin ? { hairpin } : {}), ...(next === "tailnet" && speed ? { kbps: speed.kbps } : {}) });
     if (changed) {
       emit("media_path", { path: next, from, reason, probes: probeOutcomes });
       onChange();
@@ -197,6 +246,16 @@ export function createMediaPaths({
       ...(home ? { home: true, hairpin: probes[path].hairpin } : {}),
     });
     return outcome;
+  }
+
+  // Measures the tailnet unless it did lately. True when there is a new answer.
+  async function learnSpeed() {
+    const { origin } = listeners.tailnet;
+    if (speed?.origin === origin && now() - speed.at < SPEED_KEPT_MS) return false;
+    const kbps = await measureSpeed(origin, { fetchImpl, now });
+    speed = kbps ? { origin, kbps, at: now() } : null;
+    if (kbps) emit("media_speed", { path: "tailnet", kbps });
+    return Boolean(kbps);
   }
 
   // This screen's network, as far as a page can tell: the listeners it was
@@ -245,8 +304,10 @@ export function createMediaPaths({
     }
     if (!chosen && relay) chosen = "relay";
     if (Object.values(started).some(Boolean)) remember(chosen);
+    // Not while a stream plays: the measurement would take from it.
+    const measured = chosen === "tailnet" && !playing() ? await learnSpeed() : false;
     if (pending === state) pending = null;
-    settle(chosen, "probe", { announce: trigger === "welcome" });
+    settle(chosen, "probe", { announce: trigger === "welcome" || measured });
     // The rest finish for telemetry and the settings sheet.
     void Promise.allSettled(Object.values(started).filter(Boolean)).then(() => onChange());
   }

@@ -32,7 +32,8 @@ export function playable(media = {}, { capabilities = {}, limits = {} } = {}) {
   let videoPlays = true;
   if (video) {
     if (!video.codec || !videoCodecs.includes(lower(video.codec))) reasons.push("video_codec");
-    if (Number(video.bitDepth) > 8) reasons.push("bit_depth");
+    // A device announces HEVC only where it decodes its 10-bit profile too.
+    if (Number(video.bitDepth) > (lower(video.codec) === "hvc1" ? 10 : 8)) reasons.push("bit_depth");
     if (video.hdr === true) reasons.push("hdr");
     if (Number(video.height) > 0 && Number(capabilities.maxHeight) > 0 && Number(video.height) > Number(capabilities.maxHeight)) reasons.push("resolution");
     videoPlays = reasons.length === 0;

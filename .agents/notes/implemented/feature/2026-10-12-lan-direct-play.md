@@ -146,7 +146,7 @@ The four outcomes of `playable()` follow from it:
 - **Direct play:** MP4 whose codecs the device decodes, served by byte range. Matroska is never direct-played, because Chrome documents no support and Safari has none.
 - **Remux:** a container the device does not take with codecs it decodes. Plex does it with its direct stream. ffmpeg's stream copy changes the container "with no quality loss" but "might not work in some cases" ([ffmpeg](https://ffmpeg.org/ffmpeg.html)); its HLS muxer cuts a segment "on the next key frame" after `hls_time` ([formats](https://ffmpeg.org/ffmpeg-formats.html)), and Apple requires every segment to start with an IDR frame and HEVC to travel in fMP4 rather than MPEG-TS.
 - **Audio only:** video copied and audio converted to AAC, for DTS, TrueHD, and AC-3 or E-AC-3 outside Safari.
-- **Transcode:** video the device cannot decode (HEVC in Chrome without a hardware decoder, AV1 on older Apple devices, 10-bit video, HDR), an image subtitle (PGS or VobSub) to burn in, because browsers draw only WebVTT, or a bitrate above the stream's limit.
+- **Transcode:** video the device cannot decode (HEVC in Chrome without a hardware decoder, AV1 on older Apple devices, 10-bit video other than HEVC, HDR), an image subtitle (PGS or VobSub) to burn in, because browsers draw only WebVTT, or a bitrate above the stream's limit.
 
 The car's capability set is 720p H.264 and AAC on canvas, so it direct-plays only sources already inside it, such as many yt-dlp formats. For everything else, the LAN path saves the car the trip through the home uplink but not the transcode.
 

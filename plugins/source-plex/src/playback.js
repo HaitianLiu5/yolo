@@ -24,11 +24,14 @@ import {
 //   below: 720p at the configured bitrate (4–4.8 Mbps), or 480p at 1500 kbps
 //   under a lower cap (limits.maxVideoKbps: the device's adaptive-quality
 //   cap, or where its streams on the path start).
-// - A <video> device gets Plex's direct stream at its own picture size where
-//   the stream's limit carries more than 720p (LAN and remote direct play,
-//   Agent Note 2026-10-07-capability-negotiation): Plex copies video that
-//   fits and converts only the rest. Under a lower limit, such as the
-//   relay's, it gets the car's rungs.
+// - A <video> or native device gets the original's own video, copied by Plex
+//   into HLS, wherever it decodes it and the stream's limit carries it, on
+//   every path (Agent Note 2026-10-07-capability-negotiation). Anything else
+//   is transcoded at the device's picture size where the limit carries more
+//   than 720p, and at the car's rungs under a lower one.
+// - HEVC goes to a device that decodes it as HEVC, copied or transcoded:
+//   Plex makes a 2160p picture of an HDR film only in HEVC. HDR itself is
+//   always converted to SDR, since capabilities say nothing of the display.
 // - Text subtitles go to the player as WebVTT (converted here, cached by the
 //   file they come from), so Plex's transcoder never has to burn one in and
 //   copies the video where it can. A text track embedded in the media file
@@ -82,6 +85,10 @@ const HEIGHT_FOR_LIMIT = Object.freeze([
 // Plex's codec names → Yolo's capability codec ids.
 const VIDEO_CODECS = Object.freeze({ h264: "avc1", hevc: "hvc1", h265: "hvc1", vp9: "vp09", av1: "av01" });
 const AUDIO_CODECS = Object.freeze({ aac: "mp4a", mp3: "mp3", ac3: "ac-3", eac3: "ec-3", flac: "flac", opus: "opus", dca: "dts", dts: "dts", truehd: "mlpa" });
+// What Plex's Chrome profile leaves out: HEVC over HLS, which needs fMP4,
+// and its 10-bit profile, without which Plex converts 10-bit video to 8.
+const HEVC_PROFILE = "add-transcode-target(type=videoProfile&context=streaming&protocol=hls&container=mp4&videoCodec=h264,hevc&audioCodec=aac&replace=true)";
+const HEVC_TEN_BIT = "add-limitation(scope=videoCodec&scopeName=hevc&type=upperBound&name=video.bitDepth&value=10&replace=true)";
 const HDR_TRANSFER = /smpte2084|arib-std-b67/i;
 
 // The transcode for this prepare: the highest checked rung within the
@@ -110,6 +117,32 @@ export function deviceTranscodeProfile(videoBitrate, capabilities = {}, limits =
   const height = DEVICE_HEIGHTS.find((step) => step <= maxHeight) ?? 720;
   const width = Math.round((height * 16) / 9);
   return { videoBitrate: Math.min(limit, DEVICE_TRANSCODE_KBPS), maxVideoBitrate: limit, width, height, videoResolution: `${width}x${height}` };
+}
+
+/**
+ * What to ask Plex for on a <video> or native device: the original's own
+ * video when the device decodes it and the limit carries it, else a
+ * transcode (deviceTranscodeProfile()).
+ * @param {{ original: object, verdict: { decision: string, reasons: string[] } | null, burn: boolean,
+ *   videoBitrate: number, capabilities: object, limits: object | null }} input
+ */
+export function deviceProfile({ original, verdict, burn, videoBitrate, capabilities, limits }) {
+  const { video, kbps } = original;
+  const hevc = video?.codec === "hvc1" && (capabilities.video || []).includes("hvc1");
+  // A taller original is still copied to a device that decodes HEVC: every
+  // hardware HEVC decoder takes 2160p, and copying costs no transcode.
+  const plays = verdict && (verdict.decision !== "transcode"
+    || (hevc && video.height <= 2160 && verdict.reasons.every((reason) => reason === "resolution")));
+  const profileExtra = hevc ? [HEVC_PROFILE, ...(video.hdr ? [] : [HEVC_TEN_BIT])].join("+") : null;
+  if (plays && !burn && kbps && video?.width && video.height) {
+    // Plex compares the original's peaks with the limit it is given, so it
+    // gets room above the average that Yolo already found to fit.
+    const room = Math.max(Number(limits?.maxVideoKbps) || 0, kbps * 2);
+    return { videoBitrate: room, maxVideoBitrate: room, width: video.width, height: video.height, videoResolution: `${video.width}x${video.height}`, profileExtra, copyKbps: kbps };
+  }
+  const profile = deviceTranscodeProfile(videoBitrate, capabilities, limits);
+  // The checked rungs below 1080p stay H.264, as they were checked.
+  return { ...profile, profileExtra: profile.height > 720 ? profileExtra : null };
 }
 
 const lower = (value) => String(value ?? "").trim().toLowerCase();
@@ -149,7 +182,7 @@ export function normalizeVideoBitrate(value) {
     : DEFAULT_VIDEO_BITRATE_KBPS;
 }
 
-function transcodeParams(ratingKey, { subtitleStreamID, audioStreamID, offsetSec, session, videoBitrate, maxVideoBitrate = videoBitrate, videoResolution = PLEX_VIDEO_RESOLUTION }) {
+function transcodeParams(ratingKey, { subtitleStreamID, audioStreamID, offsetSec, session, videoBitrate, maxVideoBitrate = videoBitrate, videoResolution = PLEX_VIDEO_RESOLUTION, profileExtra = null }) {
   return new URLSearchParams({
     hasMDE: "1",
     path: `/library/metadata/${ratingKey}`,
@@ -183,7 +216,20 @@ function transcodeParams(ratingKey, { subtitleStreamID, audioStreamID, offsetSec
     "X-Plex-Device": "Linux",
     "X-Plex-Device-Name": "Yolo",
     "X-Plex-Model": "bundled",
+    ...(profileExtra ? { "X-Plex-Client-Profile-Extra": profileExtra } : {}),
   });
+}
+
+// The picture Plex's decision says it will send, or null when it does not say.
+function decidedVideo(container) {
+  const video = container?.Metadata?.[0]?.Media?.[0]?.Part?.[0]?.Stream?.find((stream) => stream.streamType === 1);
+  if (!video?.decision) return null;
+  return {
+    copied: video.decision === "copy",
+    codec: VIDEO_CODECS[lower(video.codec)] ?? null,
+    width: Number(video.width) || null,
+    height: Number(video.height) || null,
+  };
 }
 
 // Plex's transcode inventory says whether a session still exists (the same
@@ -300,7 +346,8 @@ export function createPlayback({ plex, cacheDir = null, videoBitrate = DEFAULT_V
     ...(growing ? { growing: true } : {}),
   });
 
-  async function startTranscode(ratingKey, options, signal) {
+  // Plex's decision for one request: what it will send, before it starts.
+  async function decide(ratingKey, options, signal) {
     const params = transcodeParams(ratingKey, options);
     const decision = await plex.raw(`/video/:/transcode/universal/decision?${params}`, { timeout: 30_000, signal });
     const body = await decision.text().catch(() => "");
@@ -311,14 +358,26 @@ export function createPlayback({ plex, cacheDir = null, videoBitrate = DEFAULT_V
     } catch {
       // Older servers answer XML; the decision itself is what matters.
     }
-    logger.info?.(`transcode decision for ${ratingKey}: ${detail?.generalDecisionText || decision.status}`);
+    const video = decidedVideo(detail);
+    const picture = video ? ` (video ${video.copied ? "copied" : "transcoded"}: ${video.codec} ${video.width}x${video.height})` : "";
+    logger.info?.(`transcode decision for ${ratingKey}: ${detail?.generalDecisionText || decision.status}${picture}`);
+    return { params, video };
+  }
+
+  async function startTranscode(ratingKey, options, signal) {
+    let { params, video } = await decide(ratingKey, options, signal);
+    // Asked for 2160p, Plex makes some films 1080p in H.264, smaller than
+    // the 1440p it makes when asked for that.
+    if (options.videoResolution === "3840x2160" && video && !video.copied && video.width < 2560) {
+      ({ params, video } = await decide(ratingKey, { ...options, videoResolution: "2560x1440" }, signal));
+    }
     // Fetching the master playlist starts the transcode before the device
     // asks for its first segment.
     const startPath = `/video/:/transcode/universal/start.m3u8?${params}`;
     const start = await plex.raw(startPath, { accept: "*/*", timeout: 30_000, signal });
     const manifest = await start.text();
     if (!start.ok) throw new YoloError("resolve_failed", `Plex could not start the transcode (${start.status})`);
-    return { url: new URL(startPath, plex.url).href, manifest };
+    return { url: new URL(startPath, plex.url).href, manifest, video };
   }
 
   // WebVTT of a whole text subtitle, or `{ pending }` while an embedded one is
@@ -491,7 +550,12 @@ export function createPlayback({ plex, cacheDir = null, videoBitrate = DEFAULT_V
       // A <video> page and a native app size the picture from the screen;
       // the car's canvas keeps its fixed profile.
       const quality = capabilities.renderer === "html5-video" || capabilities.renderer === "native"
-        ? deviceTranscodeProfile(videoBitrate, capabilities, limits)
+        ? deviceProfile({
+          original: describeOriginal(media, part),
+          verdict: typeof playable === "function" ? playable(describeOriginal(media, part)) : null,
+          burn: Boolean(burnStreamId),
+          videoBitrate, capabilities, limits,
+        })
         : transcodeProfile(videoBitrate, limits);
       const transcode = await startTranscode(ratingKey, {
         subtitleStreamID: burnStreamId,
@@ -501,12 +565,20 @@ export function createPlayback({ plex, cacheDir = null, videoBitrate = DEFAULT_V
         videoBitrate: quality.videoBitrate,
         maxVideoBitrate: quality.maxVideoBitrate,
         videoResolution: quality.videoResolution,
+        profileExtra: quality.profileExtra,
       });
+      // What Plex said it sends, else what it was asked for.
+      const { video = null } = transcode;
+      const copied = Boolean(quality.copyKbps && video?.copied);
 
       let stopped = false;
       return {
         ...common,
-        profile: { width: quality.width, height: quality.height, videoKbps: quality.videoBitrate, audioKbps: 128, videoCodec: "avc1", split: false },
+        profile: {
+          width: video?.width ?? quality.width, height: video?.height ?? quality.height,
+          videoKbps: copied ? quality.copyKbps : Math.min(quality.videoBitrate, Number(limits?.maxVideoKbps) || Infinity),
+          audioKbps: 128, videoCodec: video?.codec ?? "avc1", split: false, ...(copied ? { original: true } : {}),
+        },
         input: {
           type: "hls",
           url: transcode.url,

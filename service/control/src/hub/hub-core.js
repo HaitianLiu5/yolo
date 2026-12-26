@@ -90,13 +90,20 @@ const MAX_TICKETS = 64;
 // Where a screen's stream starts on a path it has no rate for yet
 // (Agent Note 2026-10-21-smooth-playback-first): the LAN at its ceiling (no
 // cap); every other path at 1500 kbps for a car, the rate that played a
-// drive on LTE without a stall, and at 4000 kbps, 720p, for any other
-// screen, which mostly plays on a broadband connection
+// drive on LTE without a stall, and at 4800 kbps, 720p or an original that
+// fits, for any other screen, which mostly plays on a broadband connection;
+// the tailnet at what the screen measured there, with room to spare
 // (Agent Note 2026-10-11-adaptive-quality). The screen's controller steps
 // on from there; the paths' ceilings stay the node's.
 const CAR_START_KBPS = 1500;
-const START_KBPS = 4000;
+const START_KBPS = 4800;
 const pathStartKbps = (device, path) => (path === "lan" ? null : device.kind === "car" ? CAR_START_KBPS : START_KBPS);
+// A measured path carries a stream with this much to spare, as a step up
+// asks (quality.js's upHeadroom); the least it starts at; and how long a
+// rate the screen kept outranks a newer measurement.
+const MEASURED_HEADROOM = 1.6;
+const MEASURED_MIN_KBPS = 700;
+const RATE_OUTRANKS_MS = 6 * 60 * 60_000;
 const MIN_VIDEO_KBPS = 100;
 const MAX_VIDEO_KBPS = 50_000;
 const PROGRESS_WRITE_INTERVAL_MS = 30_000;
@@ -1039,7 +1046,8 @@ export class HubCore {
   // (Agent Note 2026-10-11-adaptive-quality): what the device's own request
   // says (kbps, or null for none), which it then keeps for that path unless
   // the request says `keepRate: false`, else what it kept for the path, else
-  // the path's start (pathStartKbps()). A rate kept on one path never applies
+  // what the screen measured there, else the path's start (pathStartKbps()).
+  // A rate kept hours ago gives way to the measurement. A rate kept on one path never applies
   // to another, and it has no expiry: it is only where a stream starts, and
   // the screen steps on from there
   // (Agent Note 2026-10-21-smooth-playback-first). Agents never set it; the
@@ -1051,7 +1059,10 @@ export class HubCore {
       return cap ? { maxVideoKbps: cap } : null;
     }
     const kept = ((await this.storage.get(`${RATES_KEY}${device.id}`)) ?? {})[path];
-    const kbps = kept ? kept.kbps : pathStartKbps(device, path);
+    const network = await this.storage.get(`${NETWORK_KEY}${device.id}`);
+    const measured = path === "tailnet" && network?.path === path && network.kbps ? videoCap(Math.max(MEASURED_MIN_KBPS, network.kbps / MEASURED_HEADROOM)) : undefined;
+    const outranked = kept && measured !== undefined && this.now() - (kept.at ?? 0) > RATE_OUTRANKS_MS;
+    const kbps = kept && !outranked ? kept.kbps : measured ?? pathStartKbps(device, path);
     return kbps ? { maxVideoKbps: kbps } : null;
   }
 
@@ -1576,8 +1587,11 @@ export class HubCore {
           if (typeof message.probes?.[name] === "string") probes[name] = message.probes[name].slice(0, 32);
         }
         const hairpin = message.hairpin === "ok" || message.hairpin === "failed" ? message.hairpin : null;
-        await this.storage.put(`${NETWORK_KEY}${deviceId}`, { path, probes, hairpin, at: this.now() });
-        this.log("network", { deviceId, path, probes, hairpin, reason: typeof message.reason === "string" ? message.reason.slice(0, 64) : null });
+        // What the screen measured the tailnet to carry, now or before.
+        const saved = await this.storage.get(`${NETWORK_KEY}${deviceId}`);
+        const kbps = path !== "tailnet" ? null : Number(message.kbps) > 0 ? Math.floor(Number(message.kbps)) : saved?.kbps ?? null;
+        await this.storage.put(`${NETWORK_KEY}${deviceId}`, { path, probes, hairpin, kbps, at: this.now() });
+        this.log("network", { deviceId, path, probes, hairpin, kbps, reason: typeof message.reason === "string" ? message.reason.slice(0, 64) : null });
         return;
       }
       default:
