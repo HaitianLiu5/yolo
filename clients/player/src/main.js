@@ -27,7 +27,7 @@ import {
   setBrowseContext, showCachedHome, startPlayback, tapsSoFar, continueOnThisScreen,
 } from "./browse.js";
 import { updateAudioUI, updateSubsUI } from "./track-menus.js";
-import { api, getCredential, saveCredential, setUnauthorizedHandler, thisDeviceId } from "./api.js";
+import { api, authHeaders, getCredential, saveCredential, setUnauthorizedHandler, thisDeviceId } from "./api.js";
 import { readStored, writeStored } from "./stored.js";
 import { pairDevice } from "./pairing.js";
 import { warmAudioOutput } from "./audio-output.js";
@@ -461,6 +461,7 @@ const mediaPaths = createMediaPaths({
   record: recordDeviceEvent,
   onChange: () => settings.pathsChanged(),
   playing: () => Boolean(state.player),
+  relayTest: () => (getCredential() ? { url: `${location.origin}/v1/media/speed`, headers: authHeaders() } : null),
   quality: qualityChoice,
   // The car plays away from home: no home network unless the owner turns it on.
   lanByDefault: () => !(mode.car || mode.fingerprint.tesla),

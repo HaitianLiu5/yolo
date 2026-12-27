@@ -28,6 +28,7 @@ import { createVoiceInput } from "./voice.js";
 import { createWarmer, WARM_MAX_SOURCES } from "./warm.js";
 import { createMetadata } from "./metadata.js";
 import { createFeed } from "./feed.js";
+import { speedResponse } from "./edge.js";
 
 // The node's internal API (Agent Note 2026-10-07-node-internal-api). Only the
 // control plane calls it, through Workers VPC; every request must also carry a
@@ -252,6 +253,10 @@ export function createNodeApp({
       ...(parents.length ? { parents } : {}),
     };
   }
+
+  // Bytes a screen times through the relay, as the tailnet's listener has
+  // them at /edge/speed (Agent Note 2026-10-13-media-off-the-worker).
+  v1.get("/speed", (c) => speedResponse(c.req.query("bytes")));
 
   v1.get("/health", async (c) => {
     return c.json({

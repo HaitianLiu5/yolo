@@ -27,6 +27,16 @@ export async function relayMedia(request, env, { relayOn = (userId) => relayEnab
   return proxyMedia(request, env);
 }
 
+// What a screen times to learn what the relay carries: at most this much.
+const SPEED_BYTES = 2 * 1024 * 1024;
+
+/** Bytes from the node by the relay's own way, for a screen whose Tailscale path is slow. */
+export async function relaySpeed(env, userId, { signal, relayOn = (id) => relayEnabled(env.DB, id) } = {}) {
+  if (!(await relayOn(userId))) throw new YoloError("forbidden", "The relay is off");
+  const upstream = await nodeFetch(env, "/internal/v1/speed", { query: { bytes: SPEED_BYTES }, raw: true, signal });
+  return new Response(upstream.body, { headers: { "content-type": "application/octet-stream", "cache-control": "no-store, no-transform" } });
+}
+
 async function proxyMedia(request, env) {
   if (request.method !== "GET" && request.method !== "HEAD") {
     return new Response(null, { status: 405, headers: { allow: "GET, HEAD" } });

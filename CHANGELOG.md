@@ -2,6 +2,28 @@
 
 Each release of Yolo has one section here, newest first. The prose says what changed for an owner; the `yolo-upgrade` block is what `npm run yolo -- upgrade` reads before it asks the owner for approval: the internal protocol, the D1 migrations the release adds, new Worker secrets and node settings, new Cloudflare resources, whether the node restarts, whether a rollback needs the database restored, and the actions only a person can take. The format and the release procedure are in [versions and releases](.agents/notes/implemented/process/2026-10-13-versions-and-releases.md).
 
+## v0.22.0 (2026-12-26)
+
+Far from home, video takes the faster of Tailscale and the relay.
+
+- **A slow Tailscale connection gives way to a faster relay.** When Tailscale carries less than 720p needs, a screen also times the relay through Cloudflare and plays through it while it is clearly faster, at up to 720p. Streams return to Tailscale once it is no slower. A relay turned off stays off.
+- **The quality menu and Settings say so** when the relay plays because it is faster.
+- **The Apple apps measure a slow connection too**, so a video there starts at what it carries.
+- **Upgrade order** is the usual one. There is no migration, and the protocols are unchanged. **Rollback** is the code alone.
+
+```yolo-upgrade
+{
+  "protocol": 1,
+  "migrations": [],
+  "secrets": [],
+  "settings": [],
+  "resources": [],
+  "node": "restart",
+  "rollback": "code",
+  "human": []
+}
+```
+
 ## v0.21.1 (2026-12-26)
 
 The quality you choose stays chosen, and Tailscale is used as soon as it answers.

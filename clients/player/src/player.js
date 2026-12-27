@@ -890,6 +890,7 @@ const playerMenu = initPlayerMenu({
   danmakuSettings,
   danmakuAvailable: () => danmaku.available,
   nextPath: () => mediaPaths?.network() ?? null,
+  relayFaster: () => mediaPaths?.status().faster != null,
   homeNetworkHelps: () => !("share" in document.documentElement.dataset) && Boolean(mediaPaths?.status().origin),
 });
 export const openingPlayerMenu = () => playerMenu.opening();

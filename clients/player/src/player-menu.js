@@ -53,9 +53,10 @@ export function pictureName(width, height) {
  * @param {object} options.danmakuSettings  danmaku-settings.js
  * @param {() => boolean} options.danmakuAvailable  whether the item has comments
  * @param {() => string | null} options.nextPath  the media path this screen's next stream takes
+ * @param {() => boolean} options.relayFaster  whether the relay carries this screen's streams for its speed
  * @param {() => boolean} options.homeNetworkHelps  whether Settings can look for a direct path
  */
-export function initPlayerMenu({ quality, chooseQuality, networkSample, danmakuSettings, danmakuAvailable, nextPath, homeNetworkHelps }) {
+export function initPlayerMenu({ quality, chooseQuality, networkSample, danmakuSettings, danmakuAvailable, nextPath, relayFaster, homeNetworkHelps }) {
   const qualityList = document.getElementById("quality-list");
   const qualityNote = document.getElementById("quality-note");
   const danmakuOptions = document.getElementById("danmaku-options");
@@ -70,11 +71,21 @@ export function initPlayerMenu({ quality, chooseQuality, networkSample, danmakuS
   // A stream from the relay while the next one takes a direct path.
   const leftBehind = () => state.streamNetwork === "relay" && !["relay", null].includes(nextPath());
 
-  // Why what plays is not the best there is, or "".
+  // Which path a stream came by when it is not the usual one, then why what
+  // plays is not the best there is, or "".
   function noteText() {
+    const viaRelay = quality.stream && state.streamNetwork === "relay" && relayFaster();
+    const path = viaRelay ? t("Playing through the relay, which is faster than Tailscale right now.") : "";
+    return [path, pictureNote(viaRelay)].filter(Boolean).join(" ");
+  }
+
+  function pictureNote(viaRelay) {
     const { chosen, stream } = quality;
     if (!stream) return "";
     const { throughputKbps = 0, sampleCount = 0 } = networkSample() ?? {};
+    // A connection that has become fast enough is on its way back up.
+    const enough = sampleCount >= 2 && throughputKbps >= (chosen ?? 9000) * 1.6;
+    if (quality.heldBelow && !stream.original && enough) return "";
     if (quality.heldBelow && !stream.original) {
       return sampleCount >= 2 && throughputKbps > 0
         ? t("The connection is too slow for this quality, at about {rate}.", { rate: rateText(throughputKbps) })
@@ -90,7 +101,7 @@ export function initPlayerMenu({ quality, chooseQuality, networkSample, danmakuS
     if (lines >= wanted) return "";
     // The relay carries 720p: a smaller picture is the source's own, or a step down's.
     if (lines >= 720 && leftBehind()) return t("This video came through the relay, which limits quality. Choose again to switch.");
-    if (lines >= 720 && state.streamNetwork === "relay") return homeNetworkHelps() ? t("The relay limits quality. Check Media path in Settings.") : t("The relay limits quality.");
+    if (lines >= 720 && state.streamNetwork === "relay") return homeNetworkHelps() && !viaRelay ? t("The relay limits quality. Check Media path in Settings.") : t("The relay limits quality.");
     return chosen === undefined ? "" : t("The source or this screen allows no more.");
   }
 

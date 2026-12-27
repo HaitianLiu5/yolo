@@ -50,7 +50,7 @@ export function shownLanguage(request) {
 }
 
 // `log` writes device events (one Workers Logs line each); tests capture it.
-export function createV1App({ getContext, issueRealtimeTicket, log = (record) => console.log(record) }) {
+export function createV1App({ getContext, issueRealtimeTicket, measureRelay, log = (record) => console.log(record) }) {
   const app = new Hono().basePath("/v1");
 
   app.onError((error, c) => {
@@ -219,6 +219,13 @@ export function createV1App({ getContext, issueRealtimeTicket, log = (record) =>
   app.get("/tracks", read, async (c) => {
     const source = sourceParam(c.req.query("source"));
     return c.json(await svc(c).listTracks({ ...(source ? { source } : {}), device: device(c.req.query("deviceId")) }));
+  });
+
+  // Bytes through the relay, for a screen to time
+  // (Agent Note 2026-10-13-media-off-the-worker).
+  app.get("/media/speed", read, async (c) => {
+    if (!measureRelay) throw new YoloError("not_found", "No such endpoint");
+    return measureRelay(c.env, c.get("userId"), { signal: c.req.raw.signal });
   });
 
   // One picture of a video (Agent Note 2026-10-13-video-frames): the JPEG,
