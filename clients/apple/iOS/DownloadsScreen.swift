@@ -120,15 +120,15 @@ struct DownloadButton: View {
     let entry = downloads.entry(for: item)
     Menu {
       if entry == nil {
-        Button { downloads.download(item, size: .best) } label: { Label("Best Quality", systemImage: "sparkles.tv") }
-        Button { downloads.download(item, size: .smaller) } label: { Label("Smaller File", systemImage: "arrow.down.right.and.arrow.up.left") }
+        Button { downloads.download(item, size: .best) } label: { Text("Best Quality") }
+        Button { downloads.download(item, size: .smaller) } label: { Text("Smaller File") }
       }
       if list.count > 1 {
         Menu {
-          Button { downloads.download(list, size: .best) } label: { Label("Best Quality", systemImage: "sparkles.tv") }
-          Button { downloads.download(list, size: .smaller) } label: { Label("Smaller File", systemImage: "arrow.down.right.and.arrow.up.left") }
+          Button { downloads.download(list, size: .best) } label: { Text("Best Quality") }
+          Button { downloads.download(list, size: .smaller) } label: { Text("Smaller File") }
         } label: {
-          Label("Download All \(list.count)", systemImage: "square.stack.3d.down.right")
+          Text("Download All \(list.count)")
         }
       }
       if let entry {

@@ -4,8 +4,8 @@ import SwiftUI
 import YoloKit
 
 /// The player, full screen in landscape, with the app's own controls over
-/// the picture: close, the picture's size, and picture in picture along the
-/// top; back and forward ten seconds and play or pause in the middle;
+/// the picture: close and picture in picture along the top; back and
+/// forward ten seconds and play or pause in the middle;
 /// the title, the timeline (played, buffered, the rest), subtitles, what plays
 /// next, settings, and AirPlay along the bottom. A tap shows or hides them, and they hide
 /// themselves while it plays; a double tap on the left or right third skips
@@ -167,16 +167,9 @@ struct PlayerScreen: View {
       VStack(spacing: 0) {
         HStack(spacing: 10) {
           GlassButton(systemImage: "xmark", label: "Close") { model.leftPlayer() }
-          HStack(spacing: 0) {
-            GlassIcon(systemImage: size.symbol, label: size.label) {
-              withAnimation(.easeInOut(duration: 0.2)) { size = size.next }
-              touched += 1
-            }
-            if surface.pictureInPicturePossible {
-              GlassIcon(systemImage: "pip.enter", label: "Picture in Picture") { surface.startPictureInPicture() }
-            }
+          if surface.pictureInPicturePossible {
+            GlassButton(systemImage: "pip.enter", label: "Picture in Picture") { surface.startPictureInPicture() }
           }
-          .glassCapsule()
           Spacer()
         }
         Spacer()
@@ -246,7 +239,7 @@ struct PlayerScreen: View {
                 withAnimation { listing = true }
               }
             }
-            SettingsMenu(model: model)
+            SettingsMenu(model: model, size: $size.animation(.easeInOut(duration: 0.2)))
             AirPlayButton().frame(width: PlayerScreen.control + 4, height: PlayerScreen.control)
           }
           .glassCapsule()
@@ -538,9 +531,7 @@ private struct UpNextPanel: View {
         }
       VStack(alignment: .leading, spacing: 4) {
         Text(item.title).font(.subheadline.weight(.medium)).lineLimit(2)
-        if playing {
-          Text("Now Playing").font(.caption).foregroundStyle(.secondary)
-        } else if let duration = item.duration, duration > 0 {
+        if let duration = item.duration, duration > 0 {
           Text("\(max(1, Int(duration / 60))) min").font(.caption).foregroundStyle(.secondary)
         }
       }
@@ -576,13 +567,14 @@ private struct SubtitlesMenu: View {
   }
 }
 
-/// The gear's menu, as the player's on the web: quality, speed, audio, and
-/// danmaku, then "Move to", which sends what plays here to another screen
-/// with its item, position, tracks, what follows, and queue; this screen
+/// The gear's menu, as the player's on the web: quality, speed, audio,
+/// danmaku, and the picture's size, then "Move to", which sends what plays
+/// here to another screen with its item, position, tracks, what follows, and queue; this screen
 /// pauses and the player closes once Yolo says it moved (Agent Note
 /// 2026-10-31-screen-sessions).
 private struct SettingsMenu: View {
   let model: AppModel
+  @Binding var size: PictureSize
 
   private static let speeds: [Float] = [0.5, 0.75, 1, 1.25, 1.5, 2]
 
@@ -597,11 +589,13 @@ private struct SettingsMenu: View {
     }
     return Menu {
       Toggle("Show Danmaku", isOn: Binding(get: { settings.enabled }, set: { model.changeDanmaku(["enabled": .bool($0)]) }))
-      choices(t("Density"), "density", [(t("Fewer"), "low"), (t("Normal"), "normal"), (t("All"), "high")], current: .string(settings.density))
-      choices(t("Area"), "area", [(t("Full"), "full"), (t("Top half"), "half"), (t("Top quarter"), "quarter")], current: .string(settings.area))
-      choices(t("Opacity"), "opacity", DanmakuSettings.opacities.map { ("\(Int($0 * 100))%", .number($0)) },
-              current: .number(DanmakuSettings.opacities.min { abs($0 - settings.opacity) < abs($1 - settings.opacity) } ?? 0.8))
-      choices(t("Text Size"), "fontSize", [(t("Small"), "small"), (t("Normal"), "normal"), (t("Large"), "large")], current: .string(settings.fontSize))
+      if settings.enabled {
+        choices(t("Density"), "density", [(t("Fewer"), "low"), (t("Normal"), "normal"), (t("All"), "high")], current: .string(settings.density))
+        choices(t("Area"), "area", [(t("Full"), "full"), (t("Top half"), "half"), (t("Top quarter"), "quarter")], current: .string(settings.area))
+        choices(t("Opacity"), "opacity", DanmakuSettings.opacities.map { ("\(Int($0 * 100))%", .number($0)) },
+                current: .number(DanmakuSettings.opacities.min { abs($0 - settings.opacity) < abs($1 - settings.opacity) } ?? 0.8))
+        choices(t("Text Size"), "fontSize", [(t("Small"), "small"), (t("Normal"), "normal"), (t("Large"), "large")], current: .string(settings.fontSize))
+      }
     } label: {
       Label("Danmaku", systemImage: settings.enabled ? "text.bubble.fill" : "text.bubble")
     }
@@ -645,6 +639,13 @@ private struct SettingsMenu: View {
       }
       if model.danmaku.available {
         danmaku
+      }
+      Menu {
+        Picker("Picture", selection: $size) {
+          ForEach(PictureSize.allCases, id: \.self) { size in Text(size.label).tag(size) }
+        }
+      } label: {
+        Label("Picture", systemImage: size.symbol)
       }
       if !model.moveTargets.isEmpty {
         Menu {
@@ -1034,17 +1035,11 @@ final class PictureSurface {
   }
 }
 
-/// How big the picture is, as Infuse cycles it: whole between the sides'
-/// safe areas,
-/// whole across the screen up to its edges, or filling the screen and
+/// How big the picture is, as Infuse has it: whole between the sides'
+/// safe areas, whole across the screen up to its edges, or filling the screen and
 /// cropped.
 enum PictureSize: CaseIterable {
   case fit, screen, fill
-
-  var next: PictureSize {
-    let all = Self.allCases
-    return all[(all.firstIndex(of: self)! + 1) % all.count]
-  }
 
   var symbol: String {
     switch self {

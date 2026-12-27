@@ -46,9 +46,10 @@ struct CardsAcross {
 
 struct HomeScreen: View {
   @Environment(AppModel.self) private var model
+  @State private var path = NavigationPath()
 
   var body: some View {
-    NavigationStack {
+    NavigationStack(path: $path) {
       ScrollView {
         if model.browser == nil {
           VStack(alignment: .leading, spacing: 24) {
@@ -106,6 +107,7 @@ struct HomeScreen: View {
       .navigationDestination(for: MediaItem.self) { item in ItemScreen(item: item) }
       .navigationDestination(for: LibraryGrid.Kind.self) { kind in LibraryGrid(kind: kind) }
     }
+    .environment(\.openDetails) { path.append($0) }
     // The tabs show before the server is checked, and the browser after it.
     .task(id: model.screen) { await model.browser?.load() }
     // The rows Yolo fills by itself are asked for again while Home shows.
@@ -151,11 +153,13 @@ struct FeedShelf: View {
 }
 
 /// A card of those rows: a tap plays it, or says when a game that has not
-/// started starts; a long press offers Not Interested and Stop Following.
+/// started starts; a long press offers its page, Not Interested, and Stop
+/// Following.
 struct FeedCard: View {
   @Environment(AppModel.self) private var model
   let item: FeedItem
   let say: (String) -> Void
+  @Environment(\.openDetails) private var openDetails
 
   var body: some View {
     VStack(alignment: .leading, spacing: 4) {
@@ -163,6 +167,7 @@ struct FeedCard: View {
         .buttonStyle(.plain)
         .accessibilityLabel("Play \(item.item.title)")
         .contextMenu {
+          Button(item.item.hasVersions ? "All Versions" : "Details", systemImage: "info.circle") { openDetails(item.item) }
           Button("Not Interested", systemImage: "hand.thumbsdown") { model.browser?.notInterested(item) }
           if let why = item.why, let interest = why.interest {
             Button("Stop Following \(why.title)", systemImage: "minus.circle") { model.browser?.stopFollowing(interest) }
@@ -273,7 +278,7 @@ struct Shelf: View {
       ScrollView(.horizontal, showsIndicators: false) {
         LazyHStack(alignment: .top, spacing: CardsAcross.spacing) {
           ForEach(items.prefix(Self.shown)) { item in
-            ItemCard(item: item, landscape: landscape, small: small)
+            ItemCard(item: item, landscape: landscape)
               .containerRelativeFrame(.horizontal, count: across.count, span: across.span, spacing: CardsAcross.spacing)
           }
         }
@@ -375,53 +380,44 @@ struct ShelfHeader: View {
   }
 }
 
-/// A card: its picture with the progress Yolo records, then its title, a
-/// dot beside it when it was never played, and one line about it, as wide as its row or grid makes
-/// it. The cover opens a show's episodes, a game's versions, or anything
-/// else's details; the play button plays it here.
+/// The check on what was watched to its end, as on every other screen.
+struct WatchedMark: View {
+  var body: some View {
+    Image(systemName: "checkmark.circle.fill").font(.callout).foregroundStyle(.white, .black.opacity(0.5)).padding(6)
+      .accessibilityLabel("Watched")
+  }
+}
+
+/// A card: its picture with the progress and watched marks, then its title
+/// and one line about it, as wide as its row or grid makes it. It opens the
+/// item's page. In Continue Watching and for a game a tap plays it here at
+/// once, and a long press offers its page, as on the Apple TV.
 struct ItemCard: View {
   @Environment(AppModel.self) private var model
   let item: MediaItem
   let landscape: Bool
-  /// A small landscape card takes the posters' corner play button.
-  var small = false
+  @Environment(\.openDetails) private var openDetails
   /// The Continue Watching card this is, which another screen may have.
   var card: ContinueItem?
 
-  private var progress: Double { card.map(model.continueProgress) ?? item.shownProgress }
+  private var opensPage: Bool { item.opens || !(card != nil || item.hasVersions || item.isLive) }
 
-  /// The big play button centered on a wide card, else the corner one.
-  private var big: Bool { landscape && !small }
+  private var progress: Double { card.map(model.continueProgress) ?? item.shownProgress }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 4) {
-      // The cover opens the item; its play button plays it.
-      NavigationLink(value: item) { picture }
-        .buttonStyle(.plain)
-        .overlay(alignment: big ? .center : .bottomTrailing) {
-          if !item.opens {
-            Button { card?.session.map(model.continueHere) ?? model.play(item) } label: {
-              Image(systemName: "play.fill")
-                .font(big ? .title2 : .footnote)
-                .foregroundStyle(.white)
-                .frame(width: big ? 52 : 30, height: big ? 52 : 30)
-                .background(.black.opacity(0.45), in: Circle())
-                .overlay { Circle().strokeBorder(.white.opacity(0.8), lineWidth: big ? 2 : 1) }
-            }
-            .buttonStyle(.plain)
-            .padding(big ? 0 : 6)
-            .accessibilityLabel("Play \(item.episodeTitle ?? item.title)")
+      if opensPage {
+        NavigationLink(value: item) { picture }.buttonStyle(.plain).accessibilityLabel(item.episodeTitle ?? item.title)
+      } else {
+        Button { card?.session.map(model.continueHere) ?? model.play(item) } label: { picture }
+          .buttonStyle(.plain)
+          .accessibilityLabel("Play \(item.episodeTitle ?? item.title)")
+          .contextMenu {
+            Button(item.hasVersions ? "All Versions" : "Details", systemImage: "info.circle") { openDetails(item) }
           }
-        }
+      }
       VStack(alignment: .leading, spacing: 1) {
-        // A dot marks what was never played, as Podcasts and TV do; a
-        // watched item shows neither the dot nor a progress line.
-        HStack(spacing: 5) {
-          if item.unplayed {
-            Circle().fill(Color.accentColor).frame(width: 7, height: 7).accessibilityLabel("Unplayed")
-          }
-          Text(item.episodeTitle ?? item.title).font(.subheadline).lineLimit(1)
-        }
+        Text(item.episodeTitle ?? item.title).font(.subheadline).lineLimit(1)
         Text(card.map { model.continueLine($0) } ?? item.cardLine(narrow: !landscape)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
       }
     }
@@ -443,6 +439,7 @@ struct ItemCard: View {
           .frame(height: 3)
         }
       }
+      .overlay(alignment: .topTrailing) { if item.watched { WatchedMark() } }
       .clipShape(RoundedRectangle(cornerRadius: landscape ? 12 : 8))
       .contentShape(Rectangle())
   }
@@ -537,7 +534,7 @@ struct LibraryGrid: View {
       ScrollView {
         LazyVGrid(columns: columns, alignment: .leading, spacing: 16) {
           ForEach(items) { item in
-            ItemCard(item: item, landscape: kind == .history, small: true, card: cards[item.id]).id(item.id)
+            ItemCard(item: item, landscape: kind == .history, card: cards[item.id]).id(item.id)
           }
         }
         .padding(.horizontal, CardsAcross.margin)
@@ -715,6 +712,7 @@ struct EpisodesScreen: View {
 /// Search the owner's libraries; a link plays as it is.
 struct SearchScreen: View {
   @Environment(AppModel.self) private var model
+  @State private var path = NavigationPath()
   @State private var text = ""
   @State private var results: [MediaItem] = []
   /// A search is on its way.
@@ -722,7 +720,7 @@ struct SearchScreen: View {
   @State private var message: String?
 
   var body: some View {
-    NavigationStack {
+    NavigationStack(path: $path) {
       ScrollView {
         if let message {
           Text(message).foregroundStyle(.secondary).padding()
@@ -737,6 +735,7 @@ struct SearchScreen: View {
       .textInputAutocapitalization(.never)
       .navigationDestination(for: MediaItem.self) { item in ItemScreen(item: item) }
     }
+    .environment(\.openDetails) { path.append($0) }
     .task(id: [text, model.browser == nil ? "" : "ready"]) {
       let query = text.trimmingCharacters(in: .whitespaces)
       guard !query.isEmpty, link == nil, let browser = model.browser else {

@@ -101,11 +101,6 @@ struct HomeScreen: View {
   }
 }
 
-extension EnvironmentValues {
-  /// Opens an item's page in the navigation stack around the card.
-  @Entry var openDetails: @MainActor (MediaItem) -> Void = { _ in }
-}
-
 /// One titled row of cards that scrolls sideways under focus.
 struct Shelf: View {
   /// A literal is looked up; a library's name from Yolo shows as it is.
@@ -485,7 +480,7 @@ struct StartingOverlay: View {
       Color.black.opacity(0.7).ignoresSafeArea()
       VStack(spacing: 32) {
         ProgressView()
-        Text("Starting \(title)…").font(.title3)
+        Text(title).font(.title3)
       }
     }
   }

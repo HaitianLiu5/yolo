@@ -139,14 +139,13 @@ struct PlayerScreen: UIViewControllerRepresentable {
       })
     }
     let toggle = UIAction(title: settings.enabled ? t("Hide danmaku") : t("Show danmaku")) { _ in changeDanmaku(["enabled": .bool(!settings.enabled)]) }
-    return UIMenu(title: t("Danmaku"), image: UIImage(systemName: settings.enabled ? "text.bubble.fill" : "text.bubble"), children: [
-      toggle,
+    return UIMenu(title: t("Danmaku"), image: UIImage(systemName: settings.enabled ? "text.bubble.fill" : "text.bubble"), children: [toggle] + (settings.enabled ? [
       choices(t("Density"), "density", [(t("Fewer"), "low"), (t("Normal"), "normal"), (t("All"), "high")], current: .string(settings.density)),
       choices(t("Area"), "area", [(t("Full"), "full"), (t("Top half"), "half"), (t("Top quarter"), "quarter")], current: .string(settings.area)),
       choices(t("Opacity"), "opacity", DanmakuSettings.opacities.map { ("\(Int($0 * 100))%", .number($0)) },
               current: .number(DanmakuSettings.opacities.min { abs($0 - settings.opacity) < abs($1 - settings.opacity) } ?? 0.8)),
       choices(t("Text size"), "fontSize", [(t("Small"), "small"), (t("Normal"), "normal"), (t("Large"), "large")], current: .string(settings.fontSize)),
-    ])
+    ] : []))
   }
 
   func makeCoordinator() -> Coordinator { Coordinator() }
