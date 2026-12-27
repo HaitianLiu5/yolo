@@ -489,16 +489,6 @@
         }
       }
     },
-    "Channel" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "频道"
-          }
-        }
-      }
-    },
     "Checking %@…" : {
       "localizations" : {
         "zh-Hans" : {
@@ -1339,16 +1329,6 @@
         }
       }
     },
-    "Now Playing" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在播放"
-          }
-        }
-      }
-    },
     "OK" : {
       "localizations" : {
         "zh-Hans" : {
@@ -1451,6 +1431,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "暂停"
+          }
+        }
+      }
+    },
+    "Picture" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "画面"
           }
         }
       }
@@ -2015,16 +2005,6 @@
         }
       }
     },
-    "Starting %@…" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在开始播放 %@…"
-          }
-        }
-      }
-    },
     "Starting it…" : {
       "localizations" : {
         "zh-Hans" : {
@@ -2071,16 +2051,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已停止，轻点重试。"
-          }
-        }
-      }
-    },
-    "Studio" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "制片公司"
           }
         }
       }
@@ -2295,16 +2265,6 @@
         }
       }
     },
-    "Unplayed" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "未播放"
-          }
-        }
-      }
-    },
     "Untitled" : {
       "localizations" : {
         "zh-Hans" : {
@@ -2421,6 +2381,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "战争政治"
+          }
+        }
+      }
+    },
+    "Watched" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已看完"
           }
         }
       }

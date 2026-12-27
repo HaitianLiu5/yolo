@@ -9,6 +9,7 @@ import YoloKit
 /// Infuse's show page is. Full screen, without the tab bar.
 struct DetailScreen: View {
   @Environment(AppModel.self) private var model
+  @Environment(\.horizontalSizeClass) private var sizeClass
   let item: MediaItem
   /// The show an episode belongs to, its seasons, and choosing another.
   var show: String? = nil
@@ -29,15 +30,11 @@ struct DetailScreen: View {
     ScrollView {
       VStack(spacing: 16) {
         header
-        VStack(spacing: 6) {
-          facts
-          if let genres = page.genres {
-            Text(genres).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
-          } else if waiting && page.described {
-            Skeleton { SkeletonLine(font: .subheadline) }.frame(width: 160)
-          }
-        }
-        .padding(.horizontal, CardsAcross.margin)
+        Text(page.line)
+          .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+          // A phone's line runs to two once the details come: Play stays put.
+          .lineLimit(2, reservesSpace: page.described && sizeClass != .regular)
+          .padding(.horizontal, CardsAcross.margin)
         HStack(spacing: 12) {
           PlayButton(position: page.position, duration: page.duration) { model.resume(item) }
           if downloadable { DownloadButton(item: item) }
@@ -57,24 +54,11 @@ struct DetailScreen: View {
           ForEach(seasons) { season in
             EpisodeStrip(season: season, versions: versions, heading: heading, chosen: item.id, choose: choose)
           }
-          if let ratings = details?.ratings, !ratings.isEmpty {
-            HStack(spacing: 20) {
-              ForEach(ratings, id: \.self) { rating in
-                Label {
-                  Text(DetailFacts.rating(rating))
-                } icon: {
-                  Image(systemName: rating.source == "you" ? "person.fill" : "star.fill").foregroundStyle(.yellow)
-                }
-                .font(.subheadline)
-              }
-            }
-          }
-          if let people = details?.people, !people.isEmpty {
-            PeopleRow(people: people)
+          if !page.people.isEmpty {
+            PeopleRow(people: page.people)
           } else if waiting && page.described {
             PeopleSkeleton()
           }
-          information
           ForEach(details?.attributions ?? [], id: \.self) { notice in
             Group {
               if let url = notice.url { Link(notice.text, destination: url) } else { Text(notice.text) }
@@ -131,39 +115,6 @@ struct DetailScreen: View {
 
   /// One video to keep offline: not a show or a season, and not live.
   private var downloadable: Bool { item.kind != .show && item.kind != .season && !item.isLive }
-
-  /// The site a web video is on, how long it runs, when it came out, and
-  /// its rating in a box, as Infuse's line is.
-  private var facts: some View {
-    HStack(spacing: 14) {
-      if let site = item.site { Text(site) }
-      if let runtime = page.runtime { Text(runtime) }
-      if let released = page.released { Text(released) }
-      if let rating = details?.contentRating {
-        Text(rating).font(.caption.weight(.semibold))
-          .padding(.horizontal, 5).padding(.vertical, 1)
-          .overlay { RoundedRectangle(cornerRadius: 3).stroke(.secondary, lineWidth: 1) }
-      }
-    }
-    .font(.subheadline)
-    .foregroundStyle(.secondary)
-  }
-
-  /// What the source says about it beyond the story: who published it, its
-  /// studio, and its audio and subtitles.
-  @ViewBuilder private var information: some View {
-    let rows = page.information
-    if !rows.isEmpty {
-      VStack(alignment: .leading, spacing: 10) {
-        ForEach(rows, id: \.label) { label, value in
-          VStack(alignment: .leading, spacing: 2) {
-            Text(label).font(.caption).foregroundStyle(.secondary)
-            Text(value).font(.subheadline)
-          }
-        }
-      }
-    }
-  }
 
   /// How wide the page's text runs on an iPad: wider is hard to read.
   static let readable: CGFloat = 820
@@ -276,23 +227,20 @@ private struct DescriptionSkeleton: View {
   }
 }
 
-/// The ratings' line and the first of the people, in `PeopleRow`'s boxes.
+/// The first of the people, in `PeopleRow`'s boxes.
 private struct PeopleSkeleton: View {
   var body: some View {
-    VStack(alignment: .leading, spacing: 20) {
-      Skeleton { SkeletonLine(font: .subheadline) }.frame(width: 110)
-      VStack(alignment: .leading, spacing: 10) {
-        Skeleton { SkeletonLine(font: .title3.bold()) }.frame(width: 140)
-        HStack(alignment: .top, spacing: 14) {
-          ForEach(0..<4, id: \.self) { index in
-            Skeleton(index: index) {
-              VStack(spacing: 6) {
-                Circle().frame(width: 64, height: 64)
-                SkeletonLine(font: .caption)
-              }
+    VStack(alignment: .leading, spacing: 10) {
+      Skeleton { SkeletonLine(font: .title3.bold()) }.frame(width: 140)
+      HStack(alignment: .top, spacing: 14) {
+        ForEach(0..<4, id: \.self) { index in
+          Skeleton(index: index) {
+            VStack(spacing: 6) {
+              Circle().frame(width: 64, height: 64)
+              SkeletonLine(font: .caption)
             }
-            .frame(width: 76)
           }
+          .frame(width: 76)
         }
       }
     }
@@ -356,17 +304,15 @@ struct EpisodeStrip: View {
             .frame(height: 3)
           }
         }
+        .overlay(alignment: .topTrailing) { if episode.watched { WatchedMark() } }
         .clipShape(RoundedRectangle(cornerRadius: 10))
         .overlay {
           if episode.id == chosen {
             RoundedRectangle(cornerRadius: 12).stroke(Color.accentColor, lineWidth: 3).padding(-3)
           }
         }
-      HStack(alignment: .firstTextBaseline, spacing: 5) {
-        if episode.unplayed { Circle().fill(Color.accentColor).frame(width: 7, height: 7) }
-        Text([episode.episode.map { "\($0)." }, episode.episodeTitle ?? episode.title].compactMap { $0 }.joined(separator: " "))
-          .font(.subheadline).lineLimit(2).multilineTextAlignment(.leading)
-      }
+      Text([episode.episode.map { "\($0)." }, episode.episodeTitle ?? episode.title].compactMap { $0 }.joined(separator: " "))
+        .font(.subheadline).lineLimit(2).multilineTextAlignment(.leading)
     }
     .frame(width: 200)
   }

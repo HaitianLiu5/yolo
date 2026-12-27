@@ -116,10 +116,8 @@ struct DetailScreen: View {
         ForEach(seasons) { season in
           Shelf(title: Text(name(of: season)), items: season.episodes, landscape: true, plays: true)
         }
-        if let people = details?.people, !people.isEmpty {
-          PeopleShelf(people: people)
-        }
-        information
+        if !page.people.isEmpty { PeopleShelf(people: page.people) }
+        attributions
         if let error {
           Text(error).font(.callout).foregroundStyle(.secondary).padding(.horizontal, Self.margin)
         }
@@ -177,29 +175,7 @@ struct DetailScreen: View {
       if let episode = page.episodeLine {
         Text(episode).font(.title3.weight(.semibold)).lineLimit(2)
       }
-      HStack(spacing: 24) {
-        if let site = item.site { Text(site) }
-        if let runtime = page.runtime { Text(runtime) }
-        if let released = page.released { Text(released) }
-        if let rating = details?.contentRating {
-          Text(rating).font(.caption.weight(.semibold))
-            .padding(.horizontal, 10).padding(.vertical, 2)
-            .overlay { RoundedRectangle(cornerRadius: 6).stroke(.secondary, lineWidth: 2) }
-        }
-        ForEach(details?.ratings ?? [], id: \.self) { rating in
-          HStack(spacing: 8) {
-            Image(systemName: rating.source == "you" ? "person.fill" : "star.fill").foregroundStyle(.yellow)
-            Text(DetailFacts.rating(rating))
-          }
-        }
-      }
-      .font(.callout)
-      .foregroundStyle(.secondary)
-      if let genres = page.genres {
-        Text(genres).font(.callout).foregroundStyle(.secondary)
-      } else if waiting && page.described {
-        Skeleton { SkeletonLine(font: .callout) }.frame(width: 300)
-      }
+      Text(page.line).font(.callout).foregroundStyle(.secondary).lineLimit(2)
     }
     .frame(maxWidth: Self.readable, alignment: .leading)
   }
@@ -239,20 +215,13 @@ struct DetailScreen: View {
     }
   }
 
-  /// What the source says beyond the story, and the notices its databases
-  /// ask for. It takes the focus as one, to be scrolled to.
-  @ViewBuilder private var information: some View {
-    let rows = page.information
+  /// The notices the item's databases ask for. They take the focus as one,
+  /// to be scrolled to.
+  @ViewBuilder private var attributions: some View {
     let notices = details?.attributions ?? []
-    if !rows.isEmpty || !notices.isEmpty {
+    if !notices.isEmpty {
       Button {} label: {
-        VStack(alignment: .leading, spacing: 20) {
-          ForEach(rows, id: \.label) { label, value in
-            VStack(alignment: .leading, spacing: 4) {
-              Text(label).font(.caption).foregroundStyle(.secondary)
-              Text(value).font(.callout)
-            }
-          }
+        VStack(alignment: .leading, spacing: 8) {
           ForEach(notices, id: \.self) { Text($0.text).font(.caption2).foregroundStyle(.secondary) }
         }
         .multilineTextAlignment(.leading)

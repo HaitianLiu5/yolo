@@ -1,5 +1,10 @@
-import Foundation
+import SwiftUI
 import YoloKit
+
+extension EnvironmentValues {
+  /// Opens an item's page in the navigation stack around the card.
+  @Entry var openDetails: @MainActor (MediaItem) -> Void = { _ in }
+}
 
 /// What an item's detail page says, on the iPhone, iPad, and Apple TV alike:
 /// from its details once they come, and what its card knew until then.
@@ -25,8 +30,19 @@ struct DetailFacts {
 
   var genres: String? {
     guard let genres = details?.genres, !genres.isEmpty else { return nil }
-    return genres.map(genreName).joined(separator: ", ")
+    return genres.prefix(3).map(genreName).joined(separator: ", ")
   }
+
+  /// The one line under its name, as the player's sheet has it (details.js):
+  /// the site a web video is on, how long it runs, when it came out, its
+  /// genres, who may watch it, who published it, and its ratings.
+  var line: String {
+    ([item.site, runtime, released, genres, details?.contentRating, details?.channel] + (details?.ratings ?? []).map { "★ " + Self.rating($0) })
+      .compactMap { $0 }.joined(separator: " · ")
+  }
+
+  /// The first of the people in it; who published it is in the line.
+  var people: [ItemDetails.Person] { Array((details?.people ?? []).filter { $0.role != "channel" }.prefix(16)) }
 
   /// A movie or an episode has genres, ratings, and people; a web video
   /// seldom does, so nothing holds a place for them.
@@ -54,7 +70,9 @@ struct DetailFacts {
 
   static func clock(_ seconds: Double) -> String {
     let total = Int(seconds)
-    return String(format: "%02d:%02d:%02d", total / 3600, total / 60 % 60, total % 60)
+    return total >= 3600
+      ? String(format: "%d:%02d:%02d", total / 3600, total / 60 % 60, total % 60)
+      : String(format: "%d:%02d", total / 60, total % 60)
   }
 
   /// The day it came out, else its year.
@@ -67,21 +85,6 @@ struct DetailFacts {
     var style = Date.FormatStyle.dateTime.month(.abbreviated).day().year().locale(Language.shared.locale)
     style.timeZone = TimeZone(identifier: "UTC")!
     return day.formatted(style)
-  }
-
-  /// What the source says about it beyond the story: who published it, its
-  /// studio, and its audio and subtitles.
-  var information: [(label: String, value: String)] {
-    let tracks = { (tracks: [ItemDetails.Track]?) -> String? in
-      guard let tracks, !tracks.isEmpty else { return nil }
-      return tracks.map { trackName($0.name, language: $0.language) }.joined(separator: ", ")
-    }
-    return [
-      (t("Channel"), details?.channel),
-      (t("Studio"), details?.studio),
-      (t("Audio"), tracks(details?.audio)),
-      (t("Subtitles"), tracks(details?.subtitles)),
-    ].compactMap { label, value in value.map { (label, $0) } }
   }
 
   static func rating(_ rating: ItemDetails.Rating) -> String {
