@@ -37,7 +37,7 @@ struct DetailFacts {
   /// the site a web video is on, how long it runs, when it came out, its
   /// genres, who may watch it, who published it, and its ratings.
   var line: String {
-    ([item.site, runtime, released, genres, details?.contentRating, details?.channel] + (details?.ratings ?? []).map { "★ " + Self.rating($0) })
+    ([item.site, runtime, released, genres, details?.contentRating, details?.channel] + (details?.ratings ?? []).map { "★\u{A0}" + Self.rating($0) })
       .compactMap { $0 }.joined(separator: " · ")
   }
 

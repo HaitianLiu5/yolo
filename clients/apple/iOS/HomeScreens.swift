@@ -407,7 +407,7 @@ struct ItemCard: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 4) {
       if opensPage {
-        NavigationLink(value: item) { picture }.buttonStyle(.plain)
+        NavigationLink(value: item) { picture }.buttonStyle(.plain).accessibilityLabel(item.episodeTitle ?? item.title)
       } else {
         Button { card?.session.map(model.continueHere) ?? model.play(item) } label: { picture }
           .buttonStyle(.plain)
