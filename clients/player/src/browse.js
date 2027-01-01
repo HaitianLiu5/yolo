@@ -4,7 +4,7 @@ import { eventLine } from "./events.js";
 import { timeAgo } from "./utils.js";
 import { cardElement, h, metaLine, runtime } from "./dom.js";
 import { t } from "./i18n.js";
-import { navigate, parseRoute, showPath } from "./router.js";
+import { backPath, MOVIES_PATH, navigate, parseRoute, setBackPath, SHOWS_PATH, showPath } from "./router.js";
 import { showLoading, showPlaybackError } from "./player-screens.js";
 import { hideStatus, showStatus, statusShown } from "./status.js";
 import { api } from "./api.js";
@@ -16,10 +16,11 @@ import { endLaunch } from "./launch.js";
 import { createWelcomeWait, WAIT_TIMED_OUT, waitTimedOut } from "./welcome-wait.js";
 import { checkHomeSetup } from "./home-setup.js";
 import { siteName } from "./site-name.js";
+import { createLibraryPage } from "./library-page.js";
 import { feedHasRows, initFeedRows, refreshFeedRows, showCachedFeed } from "./feed-rows.js";
 
-// The home screen (queue, continue watching, playlists, libraries, search)
-// and a show's episodes, over Yolo's /v1 API.
+// The home screen (queue, continue watching, playlists, libraries, search),
+// every movie or show (library-page.js), and a show's episodes, over Yolo's /v1 API.
 
 // Set by main.js: the mode (mode.js), the remote (remote.js), a short
 // notice on the home screen, `remember(patch)`, which keeps what the rows
@@ -47,6 +48,7 @@ const moviesSection = document.getElementById("movies-section");
 const moviesList = document.getElementById("movies-list");
 const showsSection = document.getElementById("shows-section");
 const showsList = document.getElementById("shows-list");
+const librarySection = document.getElementById("library-section");
 const episodesSection = document.getElementById("episodes-section");
 const episodesList = document.getElementById("episodes-list");
 const epsShowTitle = document.getElementById("eps-show-title");
@@ -79,7 +81,7 @@ initFeedRows({
   icons: { close: CLOSE_ICON, queue: QUEUE_ICON },
   addToQueue,
   remember: (feed) => context.remember({ rows: { feed } }),
-  homeVisible: () => !["hidden", "episodes-open", "searching"].some((name) => browseScreen.classList.contains(name)),
+  homeVisible: () => !["hidden", "episodes-open", "library-open", "searching"].some((name) => browseScreen.classList.contains(name)),
   onDrawn: () => {
     if (feedHasRows()) homeEmpty.classList.add("hidden");
   },
@@ -174,8 +176,10 @@ function unchanged(container, items, kind) {
 function revealHome() {
   // Shown already (a load after a reconnect): it stays where it is scrolled.
   const shown = !browseScreen.classList.contains("hidden") && !browseScreen.classList.contains("episodes-open")
-    && !statusShown();
-  browseScreen.classList.remove("episodes-open");
+    && !browseScreen.classList.contains("library-open") && !statusShown();
+  browseScreen.classList.remove("episodes-open", "library-open");
+  openLibraryType = null;
+  setBackPath("/");
   if (!shown) browseScreen.scrollTop = 0;
   // The header (search, settings) shows even with nothing else to show.
   browseScreen.classList.remove("hidden");
@@ -310,6 +314,7 @@ export async function loadBrowseScreen({
   exitEditMode();
   if (!revealBrowse && isCurrent()) {
     browseScreen.classList.add("episodes-open");
+    browseScreen.classList.remove("library-open");
     browseScreen.scrollTop = 0;
   }
 
@@ -891,6 +896,50 @@ function pageRow(list, { type, items, cursors, onPage = () => {} }) {
   watchEnd();
 }
 
+// --- Every movie or show (library-page.js) -------------------------------
+
+// The list the owner opened last and has not left for the home screen: Back
+// from a show or a movie opened in it goes there, where it was scrolled.
+let openLibraryType = null;
+let libraryScroll = 0;
+
+const libraryList = createLibraryPage({
+  scroller: browseScreen,
+  libraries: async () => (await api("/v1/library", { label: "Libraries" }))?.libraries || [],
+  page: libraryPage,
+  cursor: libraryCursor,
+  merge: (pages) => mergePages(pages),
+  append: appendCards,
+  skeletons: (grid) => fillSkeletons(grid, "poster", { rows: 3 }),
+});
+
+browseScreen.addEventListener("scroll", () => {
+  if (browseScreen.classList.contains("library-open")) libraryScroll = browseScreen.scrollTop;
+}, { passive: true });
+
+/** Shows every movie or show; `again: false` keeps the list already on screen as it is. */
+export function openLibrary(type, { again = true } = {}) {
+  if (openLibraryType !== type) libraryScroll = 0;
+  const top = libraryScroll;
+  openLibraryType = type;
+  setBackPath(type === "movie" ? MOVIES_PATH : SHOWS_PATH);
+  exitEditMode();
+  clearSearch();
+  openShow = null;
+  episodesSection.classList.add("hidden");
+  browseScreen.classList.remove("hidden", "episodes-open");
+  browseScreen.classList.add("library-open");
+  librarySection.classList.remove("hidden");
+  hideStatus();
+  libraryList.open(type, { again });
+  browseScreen.scrollTop = top;
+  endLaunch();
+}
+
+document.getElementById("movies-all").addEventListener("click", () => navigate(MOVIES_PATH));
+document.getElementById("shows-all").addEventListener("click", () => navigate(SHOWS_PATH));
+document.getElementById("library-back").addEventListener("click", () => navigate("/"));
+
 // --- History deletes ---------------------------------------------------
 
 const pendingDeletes = [];
@@ -1337,7 +1386,7 @@ export async function openEpisodes(show, { updateRoute = true, isCurrent = () =>
   exitEditMode();
   clearSearch();
   browseScreen.classList.add("episodes-open");
-  browseScreen.classList.remove("hidden");
+  browseScreen.classList.remove("hidden", "library-open");
   browseScreen.scrollTop = 0;
   hideStatus();
   endLaunch();
@@ -1540,5 +1589,6 @@ function dragToScroll(row) {
 }
 
 document.getElementById("eps-back").addEventListener("click", () => {
-  showBrowseFromEpisodes();
+  if (openLibraryType) navigate(backPath());
+  else showBrowseFromEpisodes();
 });
