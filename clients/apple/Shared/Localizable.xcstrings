@@ -1244,6 +1244,16 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
+            "value" : "新"
+          }
+        }
+      }
+    },
+    "New Conversation" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
             "value" : "新对话"
           }
         }
