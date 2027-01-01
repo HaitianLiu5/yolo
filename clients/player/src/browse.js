@@ -16,6 +16,7 @@ import { endLaunch } from "./launch.js";
 import { createWelcomeWait, WAIT_TIMED_OUT, waitTimedOut } from "./welcome-wait.js";
 import { checkHomeSetup } from "./home-setup.js";
 import { siteName } from "./site-name.js";
+import { homeHasRows, initHomeRows, refreshHomeRows, showCachedHomeRows } from "./home-rows.js";
 import { feedHasRows, initFeedRows, refreshFeedRows, showCachedFeed } from "./feed-rows.js";
 
 // The home screen (queue, continue watching, playlists, libraries, search)
@@ -84,6 +85,37 @@ initFeedRows({
     if (feedHasRows()) homeEmpty.classList.add("hidden");
   },
 });
+
+// The large picture and the rows from the owner's libraries (home-rows.js).
+initHomeRows({
+  play: playTitle,
+  details: (item, event) => context.details(item.id, { instant: event.detail === 0, play: () => void playTitle(item) }),
+  episodeCount: (count) => episodeCount(count),
+  renderRow: (list, items, { still }) => renderCardRow(list, items, { type: "title", still }),
+  makeRow: (title) => libraryRow(title),
+  // What was added last comes right after what was being watched, the rest
+  // after what is new where the owner watches.
+  placeRows({ recent, other }) {
+    historySection.after(...recent);
+    document.getElementById("replays-section").after(...other);
+  },
+  heroShown: (shown) => browseScreen.classList.toggle("has-hero", shown),
+  remember: (home) => context.remember({ rows: { home } }),
+  homeVisible: () => !["hidden", "episodes-open", "searching"].some((name) => browseScreen.classList.contains(name)),
+});
+
+// A show plays from its first episode not watched yet.
+async function playTitle(item) {
+  if (item.kind !== "show") return startPlayback({ itemId: item.id }, { artwork: item.thumbnail });
+  try {
+    const { items = [] } = await api(`/v1/library/items/${encodeURIComponent(item.id)}/children`, { label: "Episodes" });
+    const next = items.find((episode) => !episode.watched) ?? items[0];
+    if (next) return startPlayback({ itemId: next.id }, { artwork: next.thumbnail });
+  } catch (error) {
+    console.warn("[browse] Could not find an episode to play:", error);
+  }
+  return openEpisodes(item);
+}
 
 // A show's episodes, counted.
 const episodeCount = (count) => (count === 1 ? t("1 episode") : t("{count} episodes", { count }));
@@ -229,6 +261,7 @@ export function showCachedHome(rows = {}, { reveal = true } = {}) {
     row.section.classList.toggle("hidden", !items?.length);
   }
   if (Array.isArray(rows.feed)) showCachedFeed(rows.feed);
+  if (rows.home) showCachedHomeRows(rows.home);
   if (!reveal) return;
   revealHome();
   homeEmpty.classList.add("hidden");
@@ -322,6 +355,7 @@ export async function loadBrowseScreen({
   const waiting = reveal ? HOME_ROWS.filter(([, list]) => !settledRows.has(list)) : [];
   if (reveal) revealHome();
   if (reveal) void refreshFeedRows();
+  const homeRows = reveal ? refreshHomeRows() : null;
   if (waiting.length) {
     homeEmpty.classList.add("hidden");
     for (const [section, list, shape] of waiting) {
@@ -450,6 +484,8 @@ export async function loadBrowseScreen({
   homeAlertText.textContent = trouble;
   homeAlert.classList.toggle("hidden", !trouble);
 
+  await homeRows;
+  if (homeHasRows()) hasContent = true;
   if (reveal && playsStarted === startedPlays) {
     // Nothing came back because Yolo could not be asked, not because the
     // library is empty: the band says so instead.
@@ -684,10 +720,10 @@ async function addToQueue(body) {
 // Movies and TV Shows are rows of posters, events of 16:9 stills. Continue
 // Watching draws its own (drawContinue()).
 // True when it drew them, false when the row showed these items already.
-function renderCardRow(container, items, { type }) {
+function renderCardRow(container, items, { type, still = false }) {
   if (unchanged(container, items, type)) return false;
   container.replaceChildren();
-  appendCards(container, items, { type });
+  appendCards(container, items, { type, still });
   return true;
 }
 
@@ -695,9 +731,11 @@ function renderCardRow(container, items, { type }) {
 const showProgress = ({ episodes = 0, watchedEpisodes = 0 }) => (watchedEpisodes > 0 && watchedEpisodes < episodes ? watchedEpisodes / episodes : 0);
 
 // Cards for `items` at a row's end: the row's items, or a library's next page.
-function appendCards(container, items, { type }) {
+// A row of type "title" holds movies and shows together; `still` draws them wide.
+function appendCards(container, items, { type: rowType, still: wide = false }) {
   const section = container.closest(".browse-section");
   for (const item of items) {
+    const type = rowType !== "title" ? rowType : item.kind === "show" ? "show" : "movie";
     let meta = "";
     let progress = 0;
     let watched = false;
@@ -714,7 +752,7 @@ function appendCards(container, items, { type }) {
       watched = Boolean(item.watched);
       progress = item.resumeAt && item.duration ? item.resumeAt / item.duration : 0;
     }
-    const still = type === "event";
+    const still = wide || type === "event";
     const el = cardElement({
       shape: still ? "still" : "poster",
       artwork: artworkImage(still ? landscapeArtwork(item.thumbnail) : item.thumbnail),
@@ -760,21 +798,28 @@ function eventRow(library) {
     row.title.textContent = library.title;
     return row;
   }
+  row = libraryRow(library.title);
+  row.section.classList.add("event-section", "hidden");
+  playlistsSection.before(row.section);
+  eventRows.set(library.id, row);
+  return row;
+}
+
+// A row made when its items come, with a row's arrows and Done; the caller
+// puts its section on the page.
+function libraryRow(name) {
   const [left, right] = moviesSection.querySelectorAll(".browse-arrow");
   const list = h("div", { class: "browse-row" });
   const wrap = h("div", { class: "browse-row-wrap" }, left.cloneNode(true), list, right.cloneNode(true));
-  const title = h("h2", { text: library.title });
+  const title = h("h2", { text: name });
   const done = h("button", { class: "section-done", type: "button", text: t("Done") });
   done.addEventListener("click", (event) => {
     event.stopPropagation();
     exitEditMode();
   });
-  const section = h("section", { class: "browse-section event-section hidden", "aria-label": library.title }, h("div", { class: "browse-header" }, title, done), wrap);
-  playlistsSection.before(section);
+  const section = h("section", { class: "browse-section", "aria-label": name }, h("div", { class: "browse-header" }, title, done), wrap);
   wireRow(wrap);
-  row = { section, list, title };
-  eventRows.set(library.id, row);
-  return row;
+  return { section, list, title };
 }
 
 function dropEventRow(id) {

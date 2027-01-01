@@ -28,6 +28,7 @@ import { createVoiceInput } from "./voice.js";
 import { createWarmer, WARM_MAX_SOURCES } from "./warm.js";
 import { createMetadata } from "./metadata.js";
 import { createFeed } from "./feed.js";
+import { createHome } from "./home.js";
 import { speedResponse } from "./edge.js";
 
 // The node's internal API (Agent Note 2026-10-07-node-internal-api). Only the
@@ -389,14 +390,17 @@ export function createNodeApp({
   v1.get("/library", async (c) => c.json(await sources.libraries()));
   // Items whose source does not know the work show the work they were
   // matched to (Agent Note 2026-10-25-metadata-plugins).
-  const listed = (items) => (metadata ? metadata.listing(items, libraryItemSource) : items);
+  const matched = async (items) => (metadata ? metadata.listing(items, libraryItemSource) : items);
+  // What the home is built from (home.js) stays out of the other listings.
+  const brief = ({ about: _about, backdrop: _backdrop, ...item }) => item;
+  const listed = async (items) => (await matched(items)).map(brief);
   v1.get("/library/search", async (c) => {
     const found = await sources.search(c.req.query("q"), { type: c.req.query("type") || null, limit: c.req.query("limit") });
     return c.json({ ...found, results: await listed(found.results) });
   });
   v1.get("/library/items/:id/children", async (c) => {
     const found = await sources.children(c.req.param("id"));
-    return c.json({ ...found, items: await listed(found.items) });
+    return c.json({ ...found, ...(found.parent ? { parent: brief(found.parent) } : {}), items: await listed(found.items) });
   });
   v1.get("/library/items/:id/artwork", async (c) => {
     const variant = c.req.query("variant");
@@ -407,6 +411,8 @@ export function createNodeApp({
       headers: { "content-type": upstream.headers.get("content-type") || "image/jpeg" },
     });
   });
+  const home = createHome({ sources, listed: matched, logger });
+  v1.post("/home/rows", async (c) => c.json(await home.rows(await json(c))));
   v1.get("/library/:libraryId/items", async (c) => {
     const page = await sources.items(c.req.param("libraryId"), { offset: c.req.query("offset"), limit: c.req.query("limit") });
     return c.json({ ...page, items: await listed(page.items) });

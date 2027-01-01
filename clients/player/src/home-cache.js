@@ -16,7 +16,7 @@ const MAX_ITEMS = 200;
 // Kept well inside the browser's storage for this origin (about 5 MB).
 const MAX_BYTES = 1_500_000;
 const WRITE_AFTER_MS = 1_000;
-const ROWS = ["queue", "playlists", "history", "movies", "shows", "feed"];
+const ROWS = ["queue", "playlists", "history", "movies", "shows", "feed", "home"];
 
 const keyFor = (deviceId) => `${PREFIX}${deviceId}`;
 
@@ -90,7 +90,8 @@ export function createHomeCache(deviceId) {
       for (const name of ROWS) {
         if (!(name in (patch.rows || {}))) continue;
         const items = patch.rows[name];
-        rows[name] = Array.isArray(items) ? items.slice(0, MAX_ITEMS) : null;
+        // `home` is the large picture's items and rows of their own (home-rows.js).
+        rows[name] = Array.isArray(items) ? items.slice(0, MAX_ITEMS) : name === "home" ? items ?? null : null;
       }
       const quiet = Object.keys(patch).length === 1 && "hub" in patch && hubShape(patch.hub) === hubShape(record.hub);
       record = { ...record, rows };

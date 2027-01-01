@@ -338,6 +338,7 @@ export function createV1App({ getContext, issueRealtimeTicket, measureRelay, log
   });
 
   // --- What Yolo finds by itself (Agent Note 2026-11-04-living-home-and-media-pool)
+  app.get("/home/rows", read, async (c) => c.json(await svc(c).homeRows()));
   app.get("/feed/rows", read, async (c) => c.json(await svc(c).feedRows({ limit: c.req.query("limit") })));
   app.post("/feed/feedback", control, async (c) => c.json(await svc(c).feedFeedback(await body(c))));
 

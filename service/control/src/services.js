@@ -1464,6 +1464,37 @@ export function createServices({
       return { available: true, rows, reading: Boolean(answer.reading), generatedAt: answer.generatedAt ?? null };
     },
 
+    // The home's large picture and the rows from the owner's libraries, as
+    // the node builds them from this profile's plays (Agent Note
+    // 2027-01-01-home-recommendations). An older node has none.
+    async homeRows() {
+      const owner = await viewer();
+      const [plays, dismissed] = await Promise.all([feedStore.homePlays(db, owner), feedStore.dismissedKeys(db, userId, profileOf(owner))]);
+      let answer;
+      try {
+        answer = await node.post("/internal/v1/home/rows", { plays, hidden: [...dismissed] }, { timeoutMs: METADATA_TIMEOUT_MS });
+      } catch (error) {
+        if (error?.code === "not_found") return { available: false, hero: [], rows: [] };
+        throw error;
+      }
+      const hero = answer.hero ?? [];
+      const rows = answer.rows ?? [];
+      const whys = [...hero, ...rows].map(({ why }) => why).filter((why) => why?.id);
+      const listed = new Map([...hero, ...rows.flatMap((row) => row.items)].map((item) => [item.id, item]));
+      const [items, liked] = await Promise.all([
+        withHistory([...listed.values()]).then(inShownLanguage),
+        inShownLanguage(whys.map(({ id, title }) => ({ id, title }))),
+      ]);
+      const shown = new Map(items.map((item) => [item.id, item]));
+      const names = new Map(liked.map(({ id, title }) => [id, title]));
+      const named = (entry) => (entry.why?.id ? { ...entry, why: { ...entry.why, title: names.get(entry.why.id) ?? entry.why.title } } : entry);
+      return {
+        available: true,
+        hero: hero.map((item) => named({ ...item, ...shown.get(item.id), why: item.why })),
+        rows: rows.map((row) => named({ ...row, items: row.items.map((item) => shown.get(item.id)) })),
+      };
+    },
+
     // A card's "Not interested" hides that item; "Stop following" mutes the
     // interest it came from, which the node hears at once.
     async feedFeedback({ source = null, interest = null, signal } = {}) {

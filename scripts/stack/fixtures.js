@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { makeShelf, shelfPicture } from "./shelf.js";
 import { startYolo } from "./stack.js";
 
 // Local stand-ins for everything outside Yolo: a media origin (a WebM file,
@@ -201,6 +202,8 @@ export async function plexFixture(t, dir, { viewOffset = 0, duration = 12000, or
     Object.assign(part, { key: `/library/parts/5/1/${original}`, container: "mp4" });
     part.Stream.unshift({ id: 10, streamType: 1, codec: "h264", bitDepth: 8, width: 320, height: 180 });
   }
+  const shelf = makeShelf(movie);
+  const picture = shelfPicture(dir);
   const url = await listen(t, async (req, res) => {
     const { pathname, searchParams } = new URL(req.url, "http://plex");
     calls.push({ method: req.method, path: pathname, params: Object.fromEntries(searchParams), token: req.headers["x-plex-token"] });
@@ -209,12 +212,22 @@ export async function plexFixture(t, dir, { viewOffset = 0, duration = 12000, or
       res.end(JSON.stringify(value));
     };
     if (pathname === "/identity") return json({ MediaContainer: { machineIdentifier: "fixture" } });
-    if (pathname === "/library/sections") return json({ MediaContainer: { Directory: [{ key: "1", title: "Movies", type: "movie" }] } });
-    if (pathname === "/library/sections/1/all") return json({ MediaContainer: { totalSize: 1, Metadata: [movie] } });
+    if (pathname === "/library/sections") return json({ MediaContainer: { Directory: [{ key: "1", title: "Movies", type: "movie" }, { key: "2", title: "Shows", type: "show" }] } });
+    const section = /^\/library\/sections\/([12])\/all$/.exec(pathname);
+    if (section) {
+      const listed = shelf.all(section[1]);
+      const start = Number(searchParams.get("X-Plex-Container-Start")) || 0;
+      return json({ MediaContainer: { totalSize: listed.length, Metadata: listed.slice(start, start + (Number(searchParams.get("X-Plex-Container-Size")) || 50)) } });
+    }
+    const leaves = /^\/library\/metadata\/(\d+)\/allLeaves$/.exec(pathname);
+    if (leaves) return json({ MediaContainer: { Metadata: shelf.leaves(leaves[1]) } });
+    const shelved = shelf.find(/^\/library\/metadata\/(\d+)$/.exec(pathname)?.[1] ?? "");
+    if (shelved) return json({ MediaContainer: { Metadata: [shelved] } });
     if (pathname === "/library/metadata/7") return json({ MediaContainer: { Metadata: [movie] } });
     if (pathname === "/hubs/search") {
-      const found = movie.title.toLowerCase().includes(String(searchParams.get("query")).toLowerCase());
-      return json({ MediaContainer: { Hub: [{ type: "movie", Metadata: found ? [movie] : [] }] } });
+      const wanted = String(searchParams.get("query")).toLowerCase();
+      const found = (number) => shelf.all(number).filter(({ title }) => title.toLowerCase().includes(wanted));
+      return json({ MediaContainer: { Hub: [{ type: "movie", Metadata: found("1") }, { type: "show", Metadata: found("2") }] } });
     }
     if (pathname === "/library/parts/5") return res.end();
     if (original && pathname === `/library/parts/5/1/${original}`) return sendFile(req, res, await readFile(join(dir, original)), "video/mp4");
@@ -223,6 +236,8 @@ export async function plexFixture(t, dir, { viewOffset = 0, duration = 12000, or
     if (pathname === "/:/progress") return res.end();
     if (pathname === "/photo/:/transcode") {
       res.setHeader("content-type", "image/png");
+      const drawn = await picture(searchParams.get("url"), searchParams.get("width"), searchParams.get("height"));
+      if (drawn) return res.end(drawn);
       return res.end(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=", "base64"));
     }
     if (pathname === "/video/:/transcode/universal/decision") return json({ MediaContainer: { generalDecisionText: "Direct play not available; transcoding" } });
