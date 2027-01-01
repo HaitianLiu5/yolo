@@ -38,11 +38,6 @@ struct MainTabs: View {
 struct HomeScreen: View {
   @Environment(AppModel.self) private var model
   @State private var path = NavigationPath()
-  @State private var turns = FeatureTurns()
-  /// The large picture goes once the rows are read past it.
-  @State private var scrolled = false
-
-  private var features: [HomeRows.Feature] { model.browser?.home.features ?? [] }
 
   var body: some View {
     NavigationStack(path: $path) {
@@ -58,11 +53,6 @@ struct HomeScreen: View {
           LazyVStack(alignment: .leading, spacing: 56) {
             if let error = browser.error {
               Text(error).foregroundStyle(.secondary)
-            }
-            if !features.isEmpty {
-              FeatureHero(features: features, turns: turns)
-            } else if browser.pending.contains(.home) {
-              Color.clear.frame(height: 600)
             }
             // What is on now comes before what was playing, as on the
             // player's home (Agent Note 2026-11-04-living-home-and-media-pool).
@@ -96,20 +86,12 @@ struct HomeScreen: View {
             } else if browser.pending.contains(.shows) {
               SkeletonShelf(landscape: false)
             }
-            if browser.loaded && browser.feed.rows.isEmpty && browser.home.isEmpty && model.continueWatching.isEmpty && browser.events.isEmpty && browser.movies.isEmpty && browser.shows.isEmpty && browser.error == nil {
+            if browser.loaded && browser.feed.rows.isEmpty && browser.home.rows.isEmpty && model.continueWatching.isEmpty && browser.events.isEmpty && browser.movies.isEmpty && browser.shows.isEmpty && browser.error == nil {
               Text("Nothing here yet")
                 .foregroundStyle(.secondary)
             }
           }
           .padding(.vertical, 40)
-        }
-      }
-      .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 300 } action: { _, now in
-        withAnimation(.easeOut(duration: 0.3)) { scrolled = now }
-      }
-      .background {
-        if !features.isEmpty {
-          FeatureBackdrop(feature: turns.current(of: features), scrolled: scrolled).ignoresSafeArea()
         }
       }
       .navigationDestination(for: MediaItem.self) { item in ItemScreen(item: item) }
