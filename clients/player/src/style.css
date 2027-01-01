@@ -1890,10 +1890,13 @@ html, body {
   display: none;
 }
 
-#browse-screen.episodes-open {
+#browse-screen.episodes-open,
+#browse-screen.library-open {
   padding-top: 0;
 }
 
+#browse-screen:not(.library-open) > #library-section,
+#browse-screen.library-open > .browse-section:not(#library-section),
 #browse-screen.episodes-open > .browse-section:not(#episodes-section) {
   display: none;
 }
@@ -1976,6 +1979,18 @@ html, body {
   font-weight: 600;
 }
 
+/* A row's way to everything in it; Done takes its place in edit mode. */
+.browse-header .see-all {
+  padding: 0 var(--space-3);
+  margin-right: calc(-1 * var(--space-3));
+  font-size: var(--fs-body);
+}
+
+.edit-mode .browse-header .see-all,
+.browse-section.loading .browse-header .see-all {
+  display: none;
+}
+
 /* A show's page: back, title, and Done, pinned while episodes scroll. */
 .episodes-header {
   position: sticky;
@@ -1993,7 +2008,8 @@ html, body {
   text-overflow: ellipsis;
 }
 
-#eps-back {
+#eps-back,
+#library-back {
   margin-left: -10px;
   color: var(--text-primary);
 }
@@ -2011,6 +2027,7 @@ html, body {
    the car; search; settings ------------------------------------------------ */
 
 #browse-screen.episodes-open > .home-header,
+#browse-screen.library-open > .home-header,
 #browse-screen.searching > .browse-section:not(#search-section) {
   display: none;
 }
@@ -2160,6 +2177,57 @@ html, body {
 
 .results-grid .browse-card.still {
   grid-column: span 2;
+}
+
+/* Every movie or show (library-page.js): its orders in one line that
+   scrolls where they do not fit, then the grid. */
+.library-orders {
+  display: flex;
+  gap: var(--space-1);
+  margin-bottom: var(--space-4);
+  padding: 0 var(--gutter);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.library-orders::-webkit-scrollbar {
+  display: none;
+}
+
+.library-orders .pill:focus-visible {
+  outline-offset: -2px;
+}
+
+.order-arrow {
+  display: none;
+}
+
+.library-orders [aria-pressed="true"] .order-arrow {
+  display: inline-flex;
+}
+
+.library-orders .descending .order-arrow {
+  transform: rotate(180deg);
+}
+
+/* A phone: three posters across, as on the iPhone, and every order in reach. */
+@media (max-width: 640px) {
+  #library-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .library-orders {
+    gap: 0;
+  }
+
+  .library-orders .pill {
+    padding: 0 var(--space-3);
+  }
+}
+
+.library-end {
+  min-height: 1px;
+  padding: 0 var(--gutter);
 }
 
 /* The node or Yolo could not be reached (browse.js): a band at the top of

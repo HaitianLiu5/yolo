@@ -45,6 +45,10 @@ While a session is in use on another screen, or this screen's own was left with 
 
 This screen's session (`hub`), every other screen's (`sessions`, by device id), this screen's queue, and the playlists, from a broadcast, a welcome, a home load, or the answer to this screen's own change, land in one place ([`store.js`](../../../../clients/player/src/store.js)), which redraws each view that shows them (the queue and playlists rows, the bar, the card, the player's previous and next), decides whether previous and next have anywhere to go, and says which sessions are in use (`inUse()`) and which to offer for continuing (`continueCandidates()`).
 
+### Every movie or show
+
+The Movies and TV Shows rows each have **See all**, which opens every one of them on a page of its own, `/movies` or `/shows` ([`library-page.js`](../../../../clients/player/src/library-page.js)), as the iPhone app's See All does: a grid of posters and its orders (date added, title, year, unwatched, random), where picking the order in use turns it around. Yolo lists a library newest first and sorts nothing else, so the page reads every page of every library of the kind and sorts them itself, showing what has come meanwhile; the newest first is library by library, as in the row. The grid draws 60 cards at a time as it scrolls, since a car pays for every card it lays out. Back from a show or from the player goes to the list it was opened from, where it was scrolled, until the owner goes home. A page that fails keeps what came and offers **Try again**.
+
 ### Search
 
 The header's search field queries `/v1/library/search` as the owner types (after 300 ms, from two characters); a pasted http(s) link offers **Play link** and **Add to queue**, and a source plugin claims it when it plays.

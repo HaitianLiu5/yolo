@@ -418,6 +418,7 @@
         <section id="movies-section" class="browse-section hidden" aria-labelledby="movies-title">
           <div class="browse-header">
             <h2 id="movies-title">Movies</h2>
+            <button id="movies-all" class="see-all" type="button" aria-describedby="movies-title">See all</button>
             <button class="section-done" type="button">Done</button>
           </div>
           <div class="browse-row-wrap">
@@ -429,6 +430,7 @@
         <section id="shows-section" class="browse-section hidden" aria-labelledby="shows-title">
           <div class="browse-header">
             <h2 id="shows-title">TV Shows</h2>
+            <button id="shows-all" class="see-all" type="button" aria-describedby="shows-title">See all</button>
           </div>
           <div class="browse-row-wrap">
             <button class="browse-arrow left" type="button" aria-label="Scroll left"><svg viewBox="0 0 24 24" fill="currentColor" width="24" height="24" aria-hidden="true"><path d="M15.41 7.41L14 6l-6 6 6 6 1.41-1.41L10.83 12z"/></svg></button>
@@ -440,6 +442,19 @@
              guide: last among the rows, never a pop-up (home-setup.js) -->
         <section id="home-setup-entry" class="browse-section home-setup-entry hidden">
           <button id="home-setup-open" class="browse-button" type="button">Add where you watch</button>
+        </section>
+        <!-- Every movie or every show, from its row's See all (library-page.js) -->
+        <section id="library-section" class="browse-section hidden" aria-labelledby="library-title">
+          <div class="browse-header episodes-header">
+            <button id="library-back" type="button" aria-label="Back">
+              <svg viewBox="0 0 24 24" fill="currentColor" width="24" height="24" aria-hidden="true"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></svg>
+            </button>
+            <h1 id="library-title"></h1>
+            <button class="section-done" type="button">Done</button>
+          </div>
+          <div id="library-orders" class="library-orders" role="group" aria-label="Order"></div>
+          <div id="library-grid" class="results-grid"></div>
+          <div id="library-end" class="library-end"></div>
         </section>
         <section id="episodes-section" class="browse-section hidden" aria-labelledby="eps-show-title">
           <div class="browse-header episodes-header">

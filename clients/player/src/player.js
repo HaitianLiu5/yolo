@@ -14,7 +14,7 @@ import { updateAudioUI, updateSubsUI } from "./track-menus.js";
 import { createDanmaku } from "./danmaku.js";
 import { createDanmakuSettings } from "./danmaku-settings.js";
 import { t } from "./i18n.js";
-import { navigate } from "./router.js";
+import { backPath, navigate } from "./router.js";
 import { MediabunnyPlayer } from "./engine/mediabunny-player.js";
 import { DIRECT_PATHS } from "./media-paths.js";
 import { NativeVideoPlayer } from "./engine/native-video-player.js";
@@ -1352,13 +1352,14 @@ export function leavePlayback(options) {
   return leavePlaybackPromise;
 }
 
-// Back (the button, a swipe down, the browser's): home, with the player
+// Back (the button, a swipe down, the browser's): home, or the list of every
+// movie or show it was opened from (router.js backPath()), with the player
 // kept for the now-playing bar; the router leaves the player (main.js).
 // `keep: false` stops the stream (an error's Back, a stop): the item still
 // waits in the bar, and plays again with a new stream.
 export async function stop({ keep = true } = {}) {
   if (!keep) await leavePlayback();
-  if (!navigate("/")) await leavePlayback({ keep });
+  if (!navigate(backPath())) await leavePlayback({ keep });
 }
 
 // --- The kept player (Agent Note 2026-10-11-yolo-owns-progress-and-resume) --
