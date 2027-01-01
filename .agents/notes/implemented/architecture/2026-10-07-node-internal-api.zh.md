@@ -21,6 +21,7 @@ Status: implemented
 | POST | `/internal/v1/warm` | `{ sources, capabilities, viewport, limits, network }` → `{ warming }`：最多前 3 个来源交给各自插件的 `warm()`（[来源插件 API](2026-10-11-source-plugin-api.zh.md)），带上在这条路径上 `prepare` 会传的 `capabilities`、`limits` 和 `network`；在后台一次运行一个，最多 6 个排队，已在排队的来源不再加入；`warming` 是接下的个数。回答不等它们完成，失败直接丢弃 |
 | POST | `/internal/v1/feed/digest` | `{ profiles: [{ id, plays, interests }] }` → `{ proposed: { <档案>: interests } }`：每个档案看过和关注的内容，以及它的播放提出的兴趣；之后 node 按自己的定时器读取它们有什么内容（[活的首页](../../proposed/feature/2026-11-04-living-home-and-media-pool.zh.md)） |
 | GET | `/internal/v1/feed/rows?profile=&limit=` | `{ rows: [{ id, role, items }], needsDigest, reading, generatedAt }`：首页里正在进行（`live`）、新内容（`new`）和已结束（`replays`）的行；node 没有这个档案的摘要时 `needsDigest` 为真，所关注的内容还没回答时 `reading` 为真 |
+| POST | `/internal/v1/home/rows` | `{ plays: [{ key, show, position, duration, at, watched }], hidden: [<条目 id>] }` → `{ hero, rows }`：用片库和一个档案的播放记录（最新的在前）拼出的首页；节点不保留这些记录（[首页推荐](../feature/2027-01-01-home-recommendations.zh.md)） |
 | POST | `/internal/v1/sessions/:id/stop` | 停止会话：约 10 秒后作废 token，回收 ffmpeg，并调用片源的 `stop()`（例如停掉 Plex 转码） |
 | DELETE | `/internal/v1/shares/:id` | 像 `stop` 一样停止一个已撤销分享链接的每个会话 → `{ stopped }` |
 | POST | `/internal/v1/sessions/:id/tracks` | `{ source, subtitles?, audio?, position }` → `{ tracks, reload }`。只换 `vtt` 字幕时保留原来的流，`reload` 为空；涉及 `burn` 字幕或换音轨时在 `position` 重建会话，`reload` 是新的流描述 |

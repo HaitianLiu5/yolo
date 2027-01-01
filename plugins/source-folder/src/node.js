@@ -125,13 +125,14 @@ export function createFolderSource({ roots, media, log = null }) {
       // A frame or a poster beside the file until a listing shows it as a
       // matched work, with the work's picture in its place.
       artwork: file.kind === "episode" ? "landscape" : "poster",
+      ...(file.kind === "movie" ? { about: { addedAt: file.mtime } } : {}),
       ...(file.kind === "episode" ? { season: file.season, episode: file.episode, show: file.show } : {}),
     };
   }
 
   function itemOfShow(show) {
     const seasons = new Set(show.episodes.map((id) => library.files.get(id)?.season));
-    return { id: show.id, kind: "show", title: show.title, year: show.year ?? null, artwork: "poster", episodes: show.episodes.length, seasons: seasons.size };
+    return { id: show.id, kind: "show", title: show.title, year: show.year ?? null, artwork: "poster", episodes: show.episodes.length, seasons: seasons.size, about: { addedAt: show.mtime } };
   }
 
   // A library's entries, newest first: every folder's movies, or every folder's shows.

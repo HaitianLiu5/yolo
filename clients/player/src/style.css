@@ -4090,6 +4090,195 @@ dialog.picker {
   }
 }
 
+/* --- The large picture (home-rows.js) ---------------------------------- */
+
+/* It starts at the window's top, under the header, and the first row comes
+   up over its foot, so a screen always shows that there is more below. */
+#browse-screen.has-hero:not(.searching):not(.episodes-open) .home-header {
+  position: relative;
+  z-index: 3;
+  margin-bottom: 0;
+}
+
+.hero {
+  --hero-height: clamp(300px, 66cqh, 680px);
+  position: relative;
+  height: var(--hero-height);
+  margin-top: calc(-1 * (var(--space-5) + var(--touch)));
+  margin-bottom: var(--space-4);
+  overflow: hidden;
+  touch-action: pan-y;
+}
+
+.hero-slide {
+  position: absolute;
+  inset: 0;
+  visibility: hidden;
+  opacity: 0;
+  transition: opacity 500ms var(--ease-out-quart), visibility 0s 500ms;
+}
+
+.hero-slide.current {
+  visibility: visible;
+  opacity: 1;
+  transition: opacity 500ms var(--ease-out-quart);
+}
+
+/* It ends before the hero's foot, and its shade does not: on a scaled page
+   two edges in one place leave a line of the picture there. */
+.hero-picture {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 3px;
+  left: 0;
+}
+
+.hero-picture img {
+  object-position: 50% 20%;
+}
+
+/* Dark under the header, the words, and the foot; the rest is the picture. */
+.hero-picture::after {
+  content: "";
+  position: absolute;
+  inset: 0 0 -3px;
+  background:
+    linear-gradient(to top, var(--surface-base) 6px, oklch(0% 0 0 / 0.5) 32%, transparent 62%),
+    linear-gradient(to right, oklch(0% 0 0 / 0.72), transparent 62%),
+    linear-gradient(to bottom, oklch(0% 0 0 / 0.6), transparent 112px);
+}
+
+.hero-text {
+  position: absolute;
+  bottom: var(--space-6);
+  left: var(--gutter);
+  width: min(560px, calc(100cqw - 2 * var(--gutter)));
+}
+
+.hero-why {
+  margin-bottom: var(--space-2);
+  color: var(--text-primary);
+  font-size: var(--fs-body);
+  font-weight: 600;
+}
+
+.hero-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font-size: clamp(1.75rem, 4.6cqw, 3.25rem);
+  font-weight: 700;
+  line-height: 1.12;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+
+.hero-facts {
+  margin-top: var(--space-2);
+  color: oklch(82% 0 0);
+  font-size: var(--fs-body);
+}
+
+.hero-description {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  margin-top: var(--space-2);
+  color: oklch(82% 0 0);
+  font-size: var(--fs-body);
+  line-height: 1.45;
+}
+
+.hero-actions {
+  display: flex;
+  gap: var(--space-3);
+  margin-top: var(--space-4);
+}
+
+.hero-actions .browse-button {
+  min-width: 112px;
+  min-height: var(--touch);
+  justify-content: center;
+}
+
+.hero-play {
+  border-color: transparent;
+  background: var(--text-primary);
+  color: var(--surface-base);
+}
+
+.hero-about {
+  background: oklch(100% 0 0 / 0.16);
+}
+
+.hero-actions .browse-button:focus-visible,
+.hero-dot:focus-visible {
+  outline: 2px solid var(--text-primary);
+  outline-offset: 3px;
+}
+
+#hero-dots {
+  position: absolute;
+  right: calc(var(--gutter) - var(--space-2));
+  bottom: var(--space-6);
+  z-index: 1;
+  display: flex;
+}
+
+/* A dot's target is taller than the dot. */
+.hero-dot {
+  appearance: none;
+  width: 24px;
+  height: var(--touch);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-s);
+  background: none;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.hero-dot::before {
+  content: "";
+  display: block;
+  width: 8px;
+  height: 8px;
+  margin: 0 auto;
+  border-radius: var(--radius-full);
+  background: oklch(100% 0 0 / 0.4);
+  transition: width 200ms var(--ease-out-quart), background-color 200ms;
+}
+
+.hero-dot[aria-current="true"]::before {
+  width: 20px;
+  background: var(--text-primary);
+}
+
+.hero.loading {
+  background: linear-gradient(to top, var(--surface-base), var(--surface-placeholder));
+}
+
+/* A phone held upright: the picture fills the top, the words under it. */
+@media (max-width: 520px) and (orientation: portrait) {
+  .hero {
+    --hero-height: clamp(380px, 64cqh, 560px);
+  }
+
+  .hero-text {
+    bottom: var(--space-7);
+  }
+
+  #hero-dots {
+    right: 0;
+    bottom: 0;
+    left: 0;
+    justify-content: center;
+  }
+}
+
 /* --- Cards ------------------------------------------------------------- */
 
 /* A skeleton card (browse.js) takes a real card's place and size. */
@@ -4361,8 +4550,14 @@ dialog.picker {
   left: 6px;
 }
 
-/* What an item is can be asked with a mouse without editing the row. */
+/* What an item is can be asked with a mouse without editing the row, and
+   the card under it lights up. */
 @media (hover: hover) and (pointer: fine) {
+  .browse-card:hover .browse-card-thumb {
+    filter: brightness(1.12);
+    box-shadow: 0 0 0 2px oklch(100% 0 0 / 0.85);
+  }
+
   .browse-card:hover .card-action-details {
     display: flex;
   }

@@ -4,7 +4,7 @@ import { YoloError } from "@useyolo/plugin-api";
 // Plex's own (ratingKey, section key); Yolo adds the "plex:" prefix.
 
 const TEXT_SUBTITLE_CODECS = new Set(["ass", "ssa", "srt", "subrip", "vtt", "webvtt"]);
-const ARTWORK = { poster: { width: 390, height: 585 }, landscape: { width: 600, height: 338 } };
+const ARTWORK = { poster: { width: 390, height: 585 }, landscape: { width: 600, height: 338 }, backdrop: { width: 1600, height: 900 } };
 const PLEX_KEY = /^[A-Za-z0-9_-]{1,64}$/;
 
 export function plexKey(id) {
@@ -18,7 +18,7 @@ export function plexKey(id) {
 // `art` is the show's (/library/metadata/<show>/art), so a landscape episode
 // card uses the episode still.
 export function artworkPaths(item, variant) {
-  const paths = variant === "landscape"
+  const paths = variant === "backdrop" ? [item.art] : variant === "landscape"
     ? (item.type === "episode" ? [item.thumb, item.art] : [item.art, item.thumb])
     : [item.thumb, item.parentThumb, item.grandparentThumb];
   return paths.filter((path) => typeof path === "string" && path.startsWith("/"));
@@ -72,6 +72,17 @@ export function itemFromMetadata(m) {
     item.watchedEpisodes = m.viewedLeafCount ?? 0;
   }
   if (m.type === "episode") Object.assign(item, { season: m.parentIndex ?? null, episode: m.index ?? null, episodeTitle: m.title ?? null });
+  if (m.type === "movie" || m.type === "show") {
+    item.about = {
+      description: m.summary || null,
+      genres: tags(m.Genre),
+      people: [...tags(m.Director).map((name) => ({ name, role: "director" })), ...tags(m.Role).map((name) => ({ name, role: "cast" }))],
+      rating: Number(m.audienceRating) || Number(m.rating) || null,
+      contentRating: m.contentRating || null,
+      addedAt: Number(m.addedAt) > 0 ? Number(m.addedAt) * 1000 : null,
+    };
+    item.backdrop = Boolean(m.art);
+  }
   // The show and season it belongs to, for Yolo's count of watched episodes.
   const parents = m.type === "episode" ? [m.grandparentRatingKey, m.parentRatingKey] : m.type === "season" ? [m.parentRatingKey] : [];
   if (parents[0] != null) item.parents = parents.filter((key) => key != null).map(String);

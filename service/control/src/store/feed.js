@@ -1,4 +1,4 @@
-import { isSourceKey } from "@useyolo/core";
+import { HISTORY_LIMIT, isSourceKey } from "@useyolo/core";
 import { parseJson, profileScope } from "./rows.js";
 
 // What the node needs to find things for a profile, and what the profile said
@@ -30,6 +30,17 @@ export async function digestPlays(db, owner, { now = Date.now() } = {}) {
   return results.map((row) => ({
     source: parseJson(row.source, null), title: row.title, position: row.position, duration: row.duration ?? null, at: row.updated_at, watched: row.watched_at != null,
   })).filter((play) => play.source);
+}
+
+// What the home's recommendations go by: every play kept, an episode with
+// the show it is of (Agent Note 2027-01-01-home-recommendations).
+export async function homePlays(db, owner) {
+  const scope = profileScope(owner, "history");
+  const { results } = await db.prepare(`SELECT source_key, show_key, position, duration, updated_at, watched_at FROM ${scope.table}
+    WHERE ${scope.match} ORDER BY updated_at DESC, rowid DESC LIMIT ?`).bind(...scope.binds, HISTORY_LIMIT).all();
+  return results.map((row) => ({
+    key: row.source_key, show: row.show_key ?? null, position: row.position, duration: row.duration ?? null, at: row.updated_at, watched: row.watched_at != null,
+  }));
 }
 
 export async function listInterests(db, userId, profileId) {

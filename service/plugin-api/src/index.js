@@ -100,6 +100,21 @@ export { agentInstructions, agentRequestText } from "./agent.js";
  *   season; a season's show. Yolo counts a show's and a season's episodes
  *   watched in Yolo by them (Agent Note 2026-10-11-yolo-owns-progress-and-resume).
  * @property {EventInfo} [event]  What a game or another dated event is.
+ * @property {About} [about]  What the home's recommendations go by, for a movie or a show; only the
+ *   node reads it (Agent Note 2027-01-01-home-recommendations). Give what the listing already says,
+ *   never a request for each item.
+ * @property {boolean} [backdrop]  Whether `artwork(id, "backdrop")` gives a wide picture of the
+ *   work, about 1600 pixels across, for the home's large picture.
+ */
+
+/**
+ * @typedef {object} About
+ * @property {string} [description]
+ * @property {string[]} [genres]
+ * @property {Array<{ name: string, role?: string }>} [people]  The cast (the default role) and the "director"s.
+ * @property {number} [rating]  Out of 10.
+ * @property {string} [contentRating]
+ * @property {number} [addedAt]  When it came into the library, in epoch milliseconds.
  */
 
 /**

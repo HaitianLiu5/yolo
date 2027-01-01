@@ -618,6 +618,15 @@ export function createMetadata({
           ...(details.series ? { series: { title: details.series.title, season: details.series.season, episode: details.series.episode } } : {}),
           ...(details.poster || details.show?.poster ? { poster: details.poster ?? details.show.poster } : {}),
           ...(picture ? { thumbnail: picture } : {}),
+          ...(details.backdrop ? { backdrop: details.backdrop } : {}),
+          about: {
+            ...item.about,
+            description: details.description ?? null,
+            genres: details.genres ?? [],
+            people: (details.people ?? []).map(({ name, role }) => ({ name, role })),
+            rating: details.ratings?.[0]?.value ?? null,
+            contentRating: details.contentRating ?? null,
+          },
         };
       }));
     },
