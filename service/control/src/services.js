@@ -1,5 +1,5 @@
 import {
-  CANVAS_LIMITS, CONTROL_ACTIONS, danmakuSettingsPatch, formatTimestamp, isClaimed, isFinished, isHttpUrl, isSourceKey, normalizeSource, OWNER_PROFILE, parseTimestamp, skipTarget, sourceFromRef,
+  CANVAS_LIMITS, CONTROL_ACTIONS, danmakuSettingsPatch, detailsInScript, formatTimestamp, inScript, isClaimed, isFinished, isHttpUrl, isSourceKey, normalizeSource, OWNER_PROFILE, parseTimestamp, skipTarget, sourceFromRef,
   sourceKey, toYoloError, writtenIn, YoloError,
 } from "@useyolo/core";
 import * as queueStore from "./store/queue.js";
@@ -214,9 +214,21 @@ export function createServices({
   // Items with their titles in the asking screen's language (`language`,
   // null for an agent), from what the node knows; `originalTitle` keeps the
   // one replaced, by which a screen knows the item in the Hub's messages.
-  // Without the node, or from one before it could, they stay as they are.
+  // What is left in the language's other script, a web video's own title or
+  // any without the node, is written in the screen's.
   async function inShownLanguage(items) {
-    const wanted = !language ? [] : items.flatMap((item, index) => {
+    if (!language) return items;
+    return (await translated(items)).map((item) => {
+      if (!item?.title) return item;
+      const title = inScript(item.title, language);
+      const episodeTitle = item.episodeTitle ? inScript(item.episodeTitle, language) : null;
+      if (title === item.title && (!episodeTitle || episodeTitle === item.episodeTitle)) return item;
+      return { ...item, title, originalTitle: item.originalTitle ?? item.title, ...(episodeTitle ? { episodeTitle } : {}) };
+    });
+  }
+
+  async function translated(items) {
+    const wanted = items.flatMap((item, index) => {
       if (!item?.title || writtenIn(item.title, language)) return [];
       try {
         const source = item.source ?? sourceFromRef(item.id);
@@ -697,7 +709,7 @@ export function createServices({
       const shown = await inShownLanguage(items);
       // The run is named for its show, as its episodes' titles start.
       const show = shown.find((item) => item.originalTitle && sequence?.title && item.originalTitle.startsWith(`${sequence.title} S`));
-      const title = show ? show.title.replace(/ S\d+E\d+.*$/, "") : sequence?.title ?? null;
+      const title = show ? show.title.replace(/ S\d+E\d+.*$/, "") : sequence?.title ? inScript(sequence.title, language) : null;
       return { title, items: shown };
     },
 
@@ -708,7 +720,13 @@ export function createServices({
         .map((item) => ({ source: normalizeSource(item?.source), title: String(item?.title ?? "").slice(0, 500) }));
       if (!language || !asked.length) return { titles: asked.map(() => null), pending: false };
       const { titles, pending } = await node.post("/internal/v1/titles", { items: asked, language }, { timeoutMs: TITLES_TIMEOUT_MS });
-      return { titles: titles.map((found) => found?.title ?? null), pending: Boolean(pending) };
+      return {
+        titles: asked.map(({ title }, index) => {
+          const shown = inScript(titles[index]?.title ?? title, language);
+          return shown === title ? null : shown;
+        }),
+        pending: Boolean(pending),
+      };
     },
 
     // Details from the source in Yolo's one shape, merged with the work a
@@ -727,7 +745,7 @@ export function createServices({
         historyStore.getHistoryEntry(db, target.playing?.profile && target.playing.profile.id !== OWNER_PROFILE
           ? { userId, profileId: target.playing.profile.id } : await viewer(), key),
       ]);
-      const { progress: sourceProgress, ...fields } = details ?? {};
+      const { progress: sourceProgress, ...fields } = detailsInScript(details, language) ?? {};
       const duration = fields.duration ?? target.playing?.item?.duration ?? entry?.duration ?? null;
       const position = target.playing ? target.playing.position : entry?.position ?? null;
       let progress = null;

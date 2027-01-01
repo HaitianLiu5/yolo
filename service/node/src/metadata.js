@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import { inLanguage, isUnmatched, mergeDetails, normalizeDetails, parseReleaseTitle, sourceKey, titleIn, withPhotos, WORK_KINDS, workTitle, writtenIn, YoloError } from "@useyolo/core";
+import { asWhole, inLanguage, isUnmatched, mergeDetails, normalizeDetails, parseReleaseTitle, sourceKey, titleIn, withPhotos, WORK_KINDS, workTitle, writtenIn, YoloError } from "@useyolo/core";
 
 // The node's metadata (Agent Note 2026-10-25-metadata-plugins). Metadata
 // plugins say what an item is and describe that work; this module asks them.
@@ -434,7 +434,7 @@ export function createMetadata({
       const [first] = entry.applied;
       const attributions = looked.map((one) => one.attribution).filter(Boolean);
       return {
-        details: byLoadOrder(looked.map((one) => one.details), shown),
+        details: byLoadOrder(looked.map((one) => asWhole(one.details, entry.kind)), shown),
         from: "records",
         ...(stale ? { stale } : {}),
         match: { plugin: first.plugin, id: first.id, confidence: first.confidence, origin: entry.origin ?? "auto", from: "records", ...(attributions.length ? { attributions } : {}) },
