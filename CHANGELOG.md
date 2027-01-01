@@ -2,6 +2,28 @@
 
 Each release of Yolo has one section here, newest first. The prose says what changed for an owner; the `yolo-upgrade` block is what `npm run yolo -- upgrade` reads before it asks the owner for approval: the internal protocol, the D1 migrations the release adds, new Worker secrets and node settings, new Cloudflare resources, whether the node restarts, whether a rollback needs the database restored, and the actions only a person can take. The format and the release procedure are in [versions and releases](.agents/notes/implemented/process/2026-10-13-versions-and-releases.md).
 
+## v0.24.0 (2027-01-01)
+
+A home with something to watch on it, on the web and in the car.
+
+- **A large picture opens the home:** one title at a time from your own libraries, with its synopsis, rating, and why it is there, and Play and Details beside it. Play on a show starts its first episode you have not watched.
+- **Recommended for you, Because you watched …, and your genres** are new rows, chosen on your own machine from what each profile watched in Yolo. No model is asked, and nothing about it leaves your instance.
+- **Recently added** shows what just came into your libraries.
+- **Upgrade order** is the usual one. There is no migration, and the protocols are unchanged. **Rollback** is the code alone.
+
+```yolo-upgrade
+{
+  "protocol": 1,
+  "migrations": [],
+  "secrets": [],
+  "settings": [],
+  "resources": [],
+  "node": "restart",
+  "rollback": "code",
+  "human": []
+}
+```
+
 ## v0.23.0 (2027-01-01)
 
 Every movie and every show on a page of its own, on the web and in the car.
