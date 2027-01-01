@@ -70,6 +70,8 @@ export function itemFromMetadata(m) {
   if (m.type === "show" || m.type === "season") {
     item.episodes = m.leafCount ?? null;
     item.watchedEpisodes = m.viewedLeafCount ?? 0;
+    // Plex's own count is of every play of any episode.
+    item.watched = item.episodes > 0 && item.watchedEpisodes >= item.episodes;
   }
   if (m.type === "episode") Object.assign(item, { season: m.parentIndex ?? null, episode: m.index ?? null, episodeTitle: m.title ?? null });
   if (m.type === "movie" || m.type === "show") {
@@ -193,6 +195,9 @@ export function tracksFromPart(part) {
   };
 }
 
+// A large section's episodes take Plex longer than its other answers.
+const EPISODES_TIMEOUT_MS = 20_000;
+
 export function createPlex({ url, token, fetchImpl = (...args) => fetch(...args), timeoutMs = 10_000 }) {
   const configured = Boolean(url && token);
 
@@ -212,14 +217,43 @@ export function createPlex({ url, token, fetchImpl = (...args) => fetch(...args)
     }
   }
 
-  async function request(path, { accept = "application/json" } = {}) {
-    const response = await raw(path, { accept });
+  async function request(path, { accept = "application/json", timeout } = {}) {
+    const response = await raw(path, { accept, timeout });
     if (response.status === 404) throw new YoloError("not_found", "Library item not found");
     if (!response.ok) throw new YoloError("resolve_failed", `The Plex library answered ${response.status}`);
     return response;
   }
 
-  const json = async (path) => (await request(path)).json();
+  const json = async (path, options) => (await request(path, options)).json();
+
+  // When each show's newest episode was added, by the show's key: Plex sorts
+  // shows by that time but does not say it. A section's list of episodes is
+  // megabytes, so what it said is kept until the section's content changes.
+  const newestEpisodes = new Map();
+  async function newestEpisodesOf(section, version) {
+    const kept = newestEpisodes.get(section);
+    if (kept && version != null && kept.version === version) return kept.added;
+    const entry = { version, added: readNewestEpisodes(section) };
+    newestEpisodes.set(section, entry);
+    try {
+      return await entry.added;
+    } catch {
+      // The show's own time stands in until the episodes are read.
+      if (newestEpisodes.get(section) === entry) newestEpisodes.delete(section);
+      return new Map();
+    }
+  }
+
+  async function readNewestEpisodes(section) {
+    const query = new URLSearchParams({ type: "4", sort: "addedAt:desc", excludeElements: "Media,Role,Genre,Director,Writer,Guid,Image,UltraBlurColors" });
+    const data = await json(`/library/sections/${encodeURIComponent(section)}/all?${query}`, { timeout: EPISODES_TIMEOUT_MS });
+    const added = new Map();
+    for (const episode of data.MediaContainer?.Metadata || []) {
+      const show = String(episode.grandparentRatingKey);
+      if (!added.has(show) && Number(episode.addedAt) > 0) added.set(show, episode.addedAt * 1000);
+    }
+    return added;
+  }
 
   // `include` asks for more of the item, such as { includeMarkers: 1 }.
   async function metadata(ratingKey, include = null) {
@@ -252,17 +286,27 @@ export function createPlex({ url, token, fetchImpl = (...args) => fetch(...args)
       return (data.MediaContainer?.Directory || []).map((d) => ({ id: String(d.key), title: d.title, type: d.type }));
     },
 
+    // Newest first; a show is as new as its newest episode.
     async libraryItems(sectionKey, { offset = 0, limit = 50 } = {}) {
+      const key = plexKey(sectionKey);
+      const section = ((await json("/library/sections")).MediaContainer?.Directory || []).find((one) => String(one.key) === key);
+      const shows = section?.type === "show";
       const params = new URLSearchParams({
-        sort: "addedAt:desc",
+        sort: shows ? "episode.addedAt:desc" : "addedAt:desc",
         "X-Plex-Container-Start": String(offset),
         "X-Plex-Container-Size": String(limit),
       });
-      const data = await json(`/library/sections/${encodeURIComponent(plexKey(sectionKey))}/all?${params}`);
+      const [data, newest] = await Promise.all([
+        json(`/library/sections/${encodeURIComponent(key)}/all?${params}`),
+        shows ? newestEpisodesOf(key, section.contentChangedAt) : new Map(),
+      ]);
       return {
         total: data.MediaContainer?.totalSize ?? null,
         offset,
-        items: (data.MediaContainer?.Metadata || []).map(itemFromMetadata),
+        items: (data.MediaContainer?.Metadata || []).map((m) => {
+          const item = itemFromMetadata(m);
+          return newest.has(item.id) ? { ...item, about: { ...item.about, addedAt: newest.get(item.id) } } : item;
+        }),
       };
     },
 

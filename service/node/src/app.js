@@ -413,6 +413,11 @@ export function createNodeApp({
   });
   const home = createHome({ sources, listed: matched, logger });
   v1.post("/home/rows", async (c) => c.json(await home.rows(await json(c))));
+  v1.get("/library/rows/:type", async (c) => {
+    const row = await sources.row(c.req.param("type"));
+    const items = (await matched(row.items)).map((item) => ({ ...brief(item), ...(item.about?.addedAt ? { addedAt: item.about.addedAt } : {}) }));
+    return c.json({ ...row, items });
+  });
   v1.get("/library/:libraryId/items", async (c) => {
     const page = await sources.items(c.req.param("libraryId"), { offset: c.req.query("offset"), limit: c.req.query("limit") });
     return c.json({ ...page, items: await listed(page.items) });

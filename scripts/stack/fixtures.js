@@ -150,6 +150,16 @@ process.stdout.write(process.argv.includes("--version") ? "2026.09.01\\n" : live
   return tool;
 }
 
+// A second library of shows, to see how the Shows row orders them across
+// libraries (Agent Note 2026-10-07-v1-http-api): by the newest episode, what
+// was watched to its end last.
+const daysAgo = (days) => Math.floor(Date.now() / 1000) - days * 86_400;
+const SERIES = [
+  { ratingKey: "31", title: "Watched, added yesterday", addedAt: daysAgo(1), newest: daysAgo(1), leafCount: 1, viewedLeafCount: 1, viewCount: 1 },
+  { ratingKey: "32", title: "Added a week ago", addedAt: daysAgo(7), newest: daysAgo(7), leafCount: 2, viewedLeafCount: 0 },
+  { ratingKey: "33", title: "Old, a new episode 30 days ago", addedAt: daysAgo(600), newest: daysAgo(30), leafCount: 16, viewedLeafCount: 15, viewCount: 20 },
+];
+
 // Plex Media Server, as much as Yolo's Plex plugin uses. The "transcode"
 // serves the HLS fixture for any session it started; `duration` (ms) is the
 // movie's, which should match the fixture's length. `original` names an
@@ -212,10 +222,13 @@ export async function plexFixture(t, dir, { viewOffset = 0, duration = 12000, or
       res.end(JSON.stringify(value));
     };
     if (pathname === "/identity") return json({ MediaContainer: { machineIdentifier: "fixture" } });
-    if (pathname === "/library/sections") return json({ MediaContainer: { Directory: [{ key: "1", title: "Movies", type: "movie" }, { key: "2", title: "Shows", type: "show" }] } });
-    const section = /^\/library\/sections\/([12])\/all$/.exec(pathname);
+    if (pathname === "/library/sections") return json({ MediaContainer: { Directory: [{ key: "1", title: "Movies", type: "movie" }, { key: "2", title: "Shows", type: "show" }, { key: "3", title: "Series", type: "show" }] } });
+    const section = /^\/library\/sections\/([1-3])\/all$/.exec(pathname);
     if (section) {
-      const listed = shelf.all(section[1]);
+      const all = section[1] === "3" ? SERIES.map(({ newest: _newest, ...show }) => ({ ...show, type: "show" })) : shelf.all(section[1]);
+      const listed = searchParams.get("type") === "4"
+        ? all.map(({ ratingKey, addedAt }) => ({ ratingKey: `${ratingKey}1`, type: "episode", grandparentRatingKey: ratingKey, addedAt: SERIES.find((show) => show.ratingKey === ratingKey)?.newest ?? addedAt }))
+        : all;
       const start = Number(searchParams.get("X-Plex-Container-Start")) || 0;
       return json({ MediaContainer: { totalSize: listed.length, Metadata: listed.slice(start, start + (Number(searchParams.get("X-Plex-Container-Size")) || 50)) } });
     }

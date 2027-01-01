@@ -63,7 +63,7 @@ export default function (yolo) {
 | `describe(source)` | 标题、封面、时长 | `{ title, thumbnail?, artwork?, duration?, isLive? }` |
 | `tracks(source)` | 字幕和音轨 | `{ subtitles: Track[], audio: Track[] }`；不实现就当作没有 |
 | `libraries()` | 片库列表。`type` 决定屏幕怎么用它：所有 `movie` 共用一行，所有 `show` 共用另一行，每个 `event` 各占一行（[赛事片库](../feature/2026-11-06-event-libraries.zh.md)） | `[{ id, title, type }]` |
-| `items(libraryId, { offset, limit })` | 浏览片库，分页 | `{ total, offset, items: LibraryItem[] }` |
+| `items(libraryId, { offset, limit })` | 浏览片库，分页，从新到旧。Yolo 按每个条目的 `about.addedAt` 给跨片库的 Movies 和 Shows 两行排序，剧集用最新一集的入库时间，没有它的条目排在最后 | `{ total, offset, items: LibraryItem[] }` |
 | `children(itemId)` | 季、剧集等子项 | `{ parent?, items: LibraryItem[] }` |
 | `sequence(source)` | 这个条目所属的那一串，按播放顺序：一部剧跨季的所有集、一个多 P 视频的各个分 P、URL 指定的播放列表。条目播完且队列为空时，Yolo 播其中的下一项；每个直接播放的条目都会在后台调用一次（[接下来播什么](../feature/2026-10-23-up-next.zh.md)） | `{ title?, items, index }`，items 的形式同 Collection，片源不知道的标题省略，可选的 `label` 是条目在这一串里的简短位置（"S1 · E3"、"P3"）；或 null |
 | `follows(source)` | 一个条目属于什么可以继续关注的东西：它的频道、它所属的赛事、比赛里的球队。node 询问一个档案播放过的条目，保存答案，并关注这个档案反复回来看的东西（[活的首页](../../proposed/feature/2026-11-04-living-home-and-media-pool.zh.md)） | `Follow[]`：`{ id, kind: "channel" \| "schedule" \| "team", title, url?, within? }`，id 是插件自己的；条目不属于任何东西时为空；现在说不出来时抛错，node 6 小时后再问 |

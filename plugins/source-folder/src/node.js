@@ -126,7 +126,7 @@ export function createFolderSource({ roots, media, log = null }) {
       // matched work, with the work's picture in its place.
       artwork: file.kind === "episode" ? "landscape" : "poster",
       ...(file.kind === "movie" ? { about: { addedAt: file.mtime } } : {}),
-      ...(file.kind === "episode" ? { season: file.season, episode: file.episode, show: file.show } : {}),
+      ...(file.kind === "episode" ? { season: file.season, episode: file.episode, show: file.show, parents: [file.showId] } : {}),
     };
   }
 
@@ -336,6 +336,7 @@ export function createFolderSource({ roots, media, log = null }) {
       return {
         title: titleOf(file),
         artwork: file.kind === "episode" ? "landscape" : "poster",
+        ...(file.showId ? { parents: [file.showId] } : {}),
         duration: probed.duration,
         startTime: startTime ?? 0,
         input: { type: "local", path: file.path, audio: audioStream },

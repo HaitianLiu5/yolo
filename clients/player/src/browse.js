@@ -302,17 +302,16 @@ function fetchHome() {
     api("/v1/history?limit=30", { label: "History" }),
     api("/v1/library", { label: "Libraries" }),
   ]);
-  // The first page of every movie and show library.
+  // The first page of the movies, of the shows, and of every library of events.
   const items = first.then(([, , , libsRes]) => {
     const libs = libsRes.status === "fulfilled" ? libsRes.value?.libraries || [] : [];
-    const movieLibs = libs.filter((library) => library.type === "movie");
-    const showLibs = libs.filter((library) => library.type === "show");
+    const rowOf = (row) => (libs.some((library) => library.type === row.type) ? Promise.allSettled([libraryPage(row, 0)]) : []);
     const eventLibs = libs.filter((library) => library.type === "event");
     return Promise.all([
-      Promise.allSettled(movieLibs.map((library) => libraryPage(library, 0))),
-      Promise.allSettled(showLibs.map((library) => libraryPage(library, 0))),
+      rowOf(MOVIES_ROW),
+      rowOf(SHOWS_ROW),
       Promise.allSettled(eventLibs.map((library) => libraryPage(library, 0))),
-    ]).then(([movieLibraryResults, showLibraryResults, eventLibraryResults]) => ({ movieLibs, showLibs, eventLibs, movieLibraryResults, showLibraryResults, eventLibraryResults }));
+    ]).then(([[movies], [shows], eventLibraryResults]) => ({ movies, shows, eventLibs, eventLibraryResults }));
   });
   // When it was asked: the queue and playlists of a fetch asked before the
   // page's latest welcome are older than the welcome's own.
@@ -422,19 +421,20 @@ export async function loadBrowseScreen({
     }
   }
 
-  const { movieLibs, showLibs, eventLibs, movieLibraryResults, showLibraryResults, eventLibraryResults } = await loads.items;
+  const { movies, shows: showsPage, eventLibs, eventLibraryResults } = await loads.items;
   if (!isCurrent()) return { shows: [] };
 
   // Each row holds every library of its kind. A row Yolo could not give in
   // full keeps what it shows, or what of it came.
   const libraryRows = [
-    [moviesSection, moviesList, "movie", movieLibs, movieLibraryResults],
-    [showsSection, showsList, "show", showLibs, showLibraryResults],
+    [moviesSection, moviesList, MOVIES_ROW, movies],
+    [showsSection, showsList, SHOWS_ROW, showsPage],
   ];
-  for (const [section, list, type, rowLibs, results] of libraryRows) {
-    const known = libsRes.status === "fulfilled" && results.every((result) => result.status === "fulfilled");
-    const pages = results.map((result) => (result.status === "fulfilled" ? result.value : null));
-    const items = mergePages(pages);
+  for (const [section, list, row, result] of libraryRows) {
+    const { type } = row;
+    const page = result?.status === "fulfilled" ? result.value : null;
+    const known = libsRes.status === "fulfilled" && (!result || Boolean(page && !page.unavailable));
+    const items = page?.items || [];
     const shows = type === "show";
     if (known || items.length) {
       if (shows) libraryCache.shows = items;
@@ -442,8 +442,7 @@ export async function loadBrowseScreen({
       if (!items.length) {
         pagers.get(list)?.stop();
       } else if (renderCardRow(list, items, { type }) || !pagers.has(list)) {
-        const cursors = rowLibs.map((library, index) => (pages[index] ? libraryCursor(library, pages[index]) : null)).filter(Boolean);
-        pageRow(list, { type, items, cursors, onPage: shows ? (added) => libraryCache.shows.push(...added) : undefined });
+        pageRow(list, { type, items, cursor: libraryCursor(row, page), onPage: shows ? (added) => libraryCache.shows.push(...added) : undefined });
       }
       section.classList.toggle("hidden", items.length === 0);
     } else if (!list.querySelector(".browse-card")) {
@@ -469,7 +468,7 @@ export async function loadBrowseScreen({
       eventRowsNow.push({ library: { id: library.id, title: library.title }, items });
       if (!items.length) pagers.get(row.list)?.stop();
       else if (renderCardRow(row.list, items, { type: "event" }) || !pagers.has(row.list)) {
-        pageRow(row.list, { type: "event", items, cursors: [libraryCursor(library, result.value)] });
+        pageRow(row.list, { type: "event", items, cursor: libraryCursor(library, result.value) });
       }
       row.section.classList.toggle("hidden", items.length === 0);
     }
@@ -480,8 +479,8 @@ export async function loadBrowseScreen({
   // The home media node is offline: Yolo answered, but the libraries
   // could not come. Or Yolo itself did not answer. Either way the band
   // says so, with Try again; rows kept stay under it.
-  const nodeOffline = [libsRes, ...movieLibraryResults, ...showLibraryResults, ...eventLibraryResults]
-    .some((result) => result.status === "rejected" && result.reason?.code === "node_offline");
+  const nodeOffline = [libsRes, movies, showsPage, ...eventLibraryResults]
+    .some((result) => result?.status === "rejected" && result.reason?.code === "node_offline");
   const yoloDown = failures.length === 4;
   const trouble = yoloDown
     ? t("Could not load the home screen: {message}", { message: failures[0].reason?.message || t("Yolo did not answer") })
@@ -837,20 +836,22 @@ function dropEventRow(id) {
 
 // --- Library rows, page by page ------------------------------------------
 
-// Movies and TV Shows each hold every library of their kind: the first page
-// of each comes with the home screen, and the next page, a library at a
-// time in Yolo's order, as the row nears its end. A page that fails leaves
-// a Try again at the row's end.
+// Movies and TV Shows each hold every library of their kind in Yolo's order
+// (not watched yet first, newest first): the first page comes with the home
+// screen, and the next as the row nears its end. A page that fails leaves a
+// Try again at the row's end.
+const MOVIES_ROW = { type: "movie", title: "Movies", path: "/v1/library/rows/movie" };
+const SHOWS_ROW = { type: "show", title: "Shows", path: "/v1/library/rows/show" };
 const LIBRARY_PAGE = 100;
 const MORE_SKELETONS = 3;
 const pagers = new Map();
 
 const libraryPage = (library, offset) => api(
-  `/v1/library/${encodeURIComponent(library.id)}/items?offset=${offset}&limit=${LIBRARY_PAGE}`,
+  `${library.path ?? `/v1/library/${encodeURIComponent(library.id)}/items`}?offset=${offset}&limit=${LIBRARY_PAGE}`,
   { label: `Library ${library.title}` },
 );
 
-// Where each library goes on from its first page: done when Yolo said how
+// Where a library or a row goes on from its first page: done when Yolo said how
 // many there are and all came, or when a page came short.
 function libraryCursor(library, page) {
   const items = page?.items || [];
@@ -859,25 +860,20 @@ function libraryCursor(library, page) {
   return { library, next, done: items.length === 0 || (total != null ? next >= total : items.length < LIBRARY_PAGE) };
 }
 
-// The items of every library's page in one row, each item once.
-function mergePages(pages, seen = new Set()) {
-  const items = [];
-  for (const page of pages) {
-    for (const item of page?.items || []) {
-      if (seen.has(item.id)) continue;
-      seen.add(item.id);
-      items.push(item);
-    }
-  }
+// A page's items that the row does not have yet: one watched meanwhile moves
+// what the next page holds.
+function unseen(page, seen) {
+  const items = (page?.items || []).filter((item) => !seen.has(item.id));
+  for (const item of items) seen.add(item.id);
   return items;
 }
 
 /**
- * The row in `list` goes on past `items`, the first pages of `cursors`'
- * libraries, as it scrolls; a row drawn again from new first pages starts
+ * The row in `list` goes on past `items`, its first page, from `cursor` as
+ * it scrolls; a row drawn again from new first pages starts
  * over. `onPage(items)` hears each page added.
  */
-function pageRow(list, { type, items, cursors, onPage = () => {} }) {
+function pageRow(list, { type, items, cursor, onPage = () => {} }) {
   pagers.get(list)?.stop();
   const seen = new Set(items.map((item) => item.id));
   let loading = false;
@@ -891,12 +887,11 @@ function pageRow(list, { type, items, cursors, onPage = () => {} }) {
   function watchEnd() {
     observer?.disconnect();
     const cards = list.querySelectorAll(".browse-card");
-    if (cursors.some((cursor) => !cursor.done) && cards.length) observer?.observe(cards[cards.length - 1]);
+    if (!cursor.done && cards.length) observer?.observe(cards[cards.length - 1]);
   }
 
   async function more() {
-    const cursor = cursors.find((candidate) => !candidate.done);
-    if (loading || stopped || !cursor) return;
+    if (loading || stopped || cursor.done) return;
     loading = true;
     list.querySelector(".row-more")?.remove();
     const skeletons = Array.from({ length: MORE_SKELETONS }, (_, index) => skeletonCard(type === "event" ? "still" : "poster", index, 2));
@@ -907,7 +902,7 @@ function pageRow(list, { type, items, cursors, onPage = () => {} }) {
       if (stopped) return;
       Object.assign(cursor, libraryCursor(cursor.library, page));
       for (const skeleton of skeletons) skeleton.remove();
-      const added = mergePages([page], seen);
+      const added = unseen(page, seen);
       if (added.length) {
         appendCards(list, added, { type });
         onPage(added);
@@ -950,10 +945,9 @@ let libraryScroll = 0;
 
 const libraryList = createLibraryPage({
   scroller: browseScreen,
-  libraries: async () => (await api("/v1/library", { label: "Libraries" }))?.libraries || [],
-  page: libraryPage,
+  page: (type, offset) => libraryPage(type === "movie" ? MOVIES_ROW : SHOWS_ROW, offset),
   cursor: libraryCursor,
-  merge: (pages) => mergePages(pages),
+  unseen,
   append: appendCards,
   skeletons: (grid) => fillSkeletons(grid, "poster", { rows: 3 }),
 });

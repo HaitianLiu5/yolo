@@ -23,6 +23,8 @@ import { claimSource } from "./sources.js";
 // Hub Durable Object in the Worker; `node` wraps nodeFetch().
 
 const METADATA_TIMEOUT_MS = 20_000;
+// A row reads whole libraries, a large one's episodes included.
+const ROW_TIMEOUT_MS = 25_000;
 // A screen rebuilding its own stream never asks whether to replace it.
 const REBUILDS = new Set(["recovery", "seek", "quality", "tracks"]);
 // Queueing an item with the ones after it in its run: a source may list a
@@ -362,6 +364,20 @@ export function createServices({
     });
   }
 
+  // Every item of every library of a type, from the node. The previous
+  // release's node has no row: its libraries' newest pages stand in.
+  async function rowItems(type) {
+    try {
+      return await node.get(`/internal/v1/library/rows/${type}`, {}, { timeoutMs: ROW_TIMEOUT_MS });
+    } catch (error) {
+      if (error?.code !== "not_found") throw error;
+      const { libraries = [] } = await node.get("/internal/v1/library");
+      const pages = await Promise.all(libraries.filter((library) => library.type === type)
+        .map((library) => node.get(`/internal/v1/library/${encodeURIComponent(library.id)}/items`, { limit: 200 })));
+      return { items: pages.flatMap((page) => page.items ?? []) };
+    }
+  }
+
   const profileOf = (owner) => (typeof owner === "string" ? OWNER_PROFILE : owner.profileId);
 
   // Tells the node what profiles watched and follow, and keeps the interests
@@ -626,6 +642,29 @@ export function createServices({
         return { ...page, items: await inShownLanguage(await withHistory(page.items ?? [])) };
       }
       return node.get("/internal/v1/library");
+    },
+
+    // Every movie or every show, whichever library holds it, as one list
+    // (Agent Note 2026-10-07-v1-http-api): what is not watched yet first,
+    // then what is, each newest first. A show is as new as its newest
+    // episode, and one watched to its end comes forward with the next.
+    async libraryRow({ type, offset = 0, limit = 50 }) {
+      if (type !== "movie" && type !== "show") throw new YoloError("invalid_request", "type must be movie or show");
+      const start = Math.max(0, Math.floor(Number(offset) || 0));
+      const count = Math.min(200, Math.max(1, Math.floor(Number(limit) || 50)));
+      const owner = await viewer();
+      const [{ items = [], ...row }, seen] = await Promise.all([
+        rowItems(type),
+        historyStore.watchedEntries(db, owner),
+      ]);
+      const watched = new Set(items.filter((item) => {
+        // A show is watched when all of its episodes are.
+        const total = Number(item.episodes) || 0;
+        if (!total) return Boolean(item.watched) || seen.keys.has(item.id);
+        return Math.max(Number(item.watchedEpisodes) || 0, seen.counts.get(item.id) ?? 0) >= total;
+      }));
+      const ordered = [...items].sort((left, right) => watched.has(left) - watched.has(right) || (right.addedAt ?? 0) - (left.addedAt ?? 0));
+      return { ...row, total: items.length, offset: start, items: await inShownLanguage(await withHistory(ordered.slice(start, start + count))) };
     },
 
     artwork: (itemId, variant) => node.request(`/internal/v1/library/items/${encodeURIComponent(itemId)}/artwork`, {

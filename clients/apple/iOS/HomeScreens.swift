@@ -508,8 +508,11 @@ struct LibraryGrid: View {
     let items = all
     switch order {
     case .added:
-      // The server lists the newest first.
-      return ascending ? items.reversed() : items
+      // The server lists what is not watched yet first, newest first. What
+      // was watched stays last, whichever way the order turns.
+      guard ascending else { return items }
+      if kind == .history { return items.reversed() }
+      return items.reversed().filter { !$0.watched } + items.reversed().filter(\.watched)
     case .title:
       let sorted = items.sorted { Self.sortTitle($0).localizedStandardCompare(Self.sortTitle($1)) == .orderedAscending }
       return ascending ? sorted : sorted.reversed()
