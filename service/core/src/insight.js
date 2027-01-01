@@ -1,4 +1,5 @@
 import { YoloError } from "./errors.js";
+import { simplified } from "./simplified.js";
 import { formatTimestamp } from "./timestamp.js";
 
 // What a source tells an agent about an item beyond playing it: chapters and
@@ -413,15 +414,72 @@ export function withPhotos(people, from) {
 
 const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
 
-// Whether `value` is written for someone who reads `language`, by its script:
-// enough to tell a translation from a title a database had none for. Only
-// the languages a screen can show are judged; for others nothing is.
-export function writtenIn(value, language) {
+// Chinese in any script or region but these is Simplified.
+const TRADITIONAL_TAG = /^zh-(hant|tw|hk|mo)\b/i;
+
+// How well someone who reads `language` reads `value`, by its script: 2 when
+// it is written for them, 1 for Chinese in Traditional characters when they
+// read Simplified, which inScript() turns into theirs, and 0 otherwise.
+// Only the languages a screen can show are judged; for others nothing is.
+function reading(value, language) {
   const words = String(value ?? "");
-  const base = String(language ?? "").split("-")[0].toLowerCase();
-  if (base === "zh") return /\p{Script=Han}/u.test(words) && !/[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(words);
-  if (base === "en") return /\p{Script=Latin}/u.test(words) && !CJK.test(words);
-  return false;
+  const tag = String(language ?? "");
+  const base = tag.split("-")[0].toLowerCase();
+  if (base === "en") return /\p{Script=Latin}/u.test(words) && !CJK.test(words) ? 2 : 0;
+  if (base !== "zh" || !/\p{Script=Han}/u.test(words) || /[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(words)) return 0;
+  return TRADITIONAL_TAG.test(tag) || simplified(words) === words ? 2 : 1;
+}
+
+/**
+ * Whether `value` is written for someone who reads `language`: enough to tell
+ * a translation from a title a database had none for.
+ */
+export const writtenIn = (value, language) => reading(value, language) === 2;
+
+/** `value` in the characters `language` is written in: Traditional Chinese in Simplified for a reader of that, anything else as it is. */
+export const inScript = (value, language) => (reading(value, language) === 1 ? simplified(value) : value);
+
+/**
+ * An item's details with every text about the work in the characters
+ * `language` is written in (inScript()). The upload's own facts stay as its
+ * site has them.
+ */
+export function detailsInScript(details, language) {
+  if (!details || !language) return details;
+  const each = (target, keys) => {
+    if (!target) return target;
+    const out = { ...target };
+    for (const key of keys) {
+      if (typeof out[key] === "string") out[key] = inScript(out[key], language);
+      else if (Array.isArray(out[key])) out[key] = out[key].map((entry) => (typeof entry === "string" ? inScript(entry, language) : entry));
+    }
+    return out;
+  };
+  const out = each(details, ["title", "description", "genres", "tags", "studio"]);
+  if (out.series) out.series = each(out.series, ["title", "episodeTitle"]);
+  if (out.show) out.show = each(out.show, ["title", "description"]);
+  if (out.people) out.people = out.people.map((person) => each(person, ["name", "character"]));
+  return out;
+}
+
+/**
+ * A work's details as those of a whole film or show, when the item is one.
+ * The plugins that only know a show around its episodes, or call every whole
+ * work a film, describe it in their own shape: its title and synopsis are
+ * then under `show`, beside which a show would describe itself twice.
+ */
+export function asWhole(work, kind) {
+  if (!work || (kind !== "show" && kind !== "movie")) return work;
+  const { series, show, ...own } = work;
+  const whole = {
+    ...own,
+    kind,
+    title: own.title ?? show?.title ?? series?.title,
+    description: own.description ?? show?.description,
+    year: own.year ?? show?.year,
+    poster: own.poster ?? show?.poster,
+  };
+  return Object.fromEntries(Object.entries(whole).filter(([, value]) => has(value)));
 }
 
 // What a database calls an episode it has no name for in a language.
@@ -431,12 +489,13 @@ const NUMBERED_EPISODE = /^(第\s*\d+\s*[集话話回]|episode\s+\d+)$/i;
  * `details` in `language` where `work`, the same work as a database
  * describes it, has the words: titles, synopses, genres, and people's names.
  * What is already in that language stays, and so does what `work` has no
- * translation of, so nothing is lost (Agent Note 2026-10-25-metadata-plugins).
+ * translation of, so nothing is lost; Simplified Chinese comes before
+ * Traditional (Agent Note 2026-10-25-metadata-plugins).
  */
 export function inLanguage(details, work, language) {
   if (!language || !details || !work) return details;
-  const reads = (value) => writtenIn(value, language);
-  const pick = (own, other) => (other && !reads(own) && reads(other) ? other : own);
+  const reads = (value) => reading(value, language);
+  const pick = (own, other) => (other && reads(other) > reads(own) ? other : own);
   const out = { ...details };
   const set = (target, key, value) => {
     if (value !== undefined && value !== null) target[key] = value;
@@ -456,7 +515,10 @@ export function inLanguage(details, work, language) {
   if (details.series && details.title === workTitle(details)) set(out, "title", workTitle(out));
   else if (details.kind === work.kind && !(NUMBERED_EPISODE.test(work.title ?? "") && details.title)) set(out, "title", pick(details.title, work.title));
   if (details.kind === work.kind) set(out, "description", pick(details.description, work.description));
-  if (work.genres?.some(reads) && !details.genres?.some(reads)) out.genres = work.genres;
+  const best = (genres) => Math.max(0, ...(genres ?? []).map(reads));
+  const genres = best(work.genres) > best(details.genres) ? work.genres : details.genres;
+  // One a database has no translation of would stand out among the rest.
+  if (best(genres)) out.genres = genres.filter(reads);
   const people = peopleInLanguage(details.people, work.people, { reads, pick });
   if (people) out.people = people;
   return out;
@@ -472,19 +534,20 @@ const TITLED_EPISODE = /^.+ S\d+E\d+(?: — (.+))?$/;
  * its own name after the translated show when a database has only a number.
  */
 export function titleIn({ title, kind = null } = {}, work, language) {
-  if (!language || !work || !title || kind === "season" || writtenIn(title, language)) return null;
+  if (!language || !work || !title || kind === "season") return null;
   const series = work.series;
+  const better = (name) => reading(name, language) > reading(title, language);
   if (kind === "show") {
     const name = work.show?.title ?? series?.title ?? work.title;
-    return writtenIn(name, language) ? { title: name } : null;
+    return better(name) ? { title: name } : null;
   }
   if (series?.title && series.season != null && series.episode != null) {
     const own = TITLED_EPISODE.exec(title)?.[1] ?? null;
     const name = series.episodeTitle && !(own && NUMBERED_EPISODE.test(series.episodeTitle)) ? series.episodeTitle : own;
     const shown = workTitle({ kind: "episode", series: { ...series, episodeTitle: name } });
-    return writtenIn(shown, language) ? { title: shown, ...(name ? { episodeTitle: name } : {}) } : null;
+    return better(shown) ? { title: shown, ...(name ? { episodeTitle: name } : {}) } : null;
   }
-  return writtenIn(work.title, language) ? { title: work.title } : null;
+  return better(work.title) ? { title: work.title } : null;
 }
 
 // A person the work knows by either name takes its name for them; when it
@@ -527,7 +590,7 @@ function peopleInLanguage(own, work, { reads, pick }) {
 export function mergeDetails(source, metadata, { language = null } = {}) {
   const own = source && typeof source === "object" ? source : {};
   if (!metadata || typeof metadata !== "object") return own;
-  const work = metadata.details && typeof metadata.details === "object" ? metadata.details : {};
+  const work = asWhole(metadata.details && typeof metadata.details === "object" ? metadata.details : {}, own.kind);
   const match = metadata.match ?? null;
   const merged = { ...own };
   if (WORK_KINDS.includes(own.kind)) {

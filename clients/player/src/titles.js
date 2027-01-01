@@ -1,4 +1,4 @@
-import { sourceKey, writtenIn } from "@useyolo/core";
+import { inScript, sourceKey, writtenIn } from "@useyolo/core";
 import { api, getCredential, setAnswerListener } from "./api.js";
 import { language } from "./i18n.js";
 
@@ -40,7 +40,7 @@ function learnTitles(value) {
 
 setAnswerListener(learnTitles);
 
-/** `title` of `source` as this screen shows it, for now its own when Yolo must be asked. */
+/** `title` of `source` as this screen shows it, for now its own, in this screen's script, when Yolo must be asked. */
 export function shownTitle(source, title) {
   const key = keyOf(source, title);
   if (!key || writtenIn(title, language())) return title;
@@ -50,7 +50,7 @@ export function shownTitle(source, title) {
     waiting.set(key, { source, title });
     timer ??= setTimeout(ask, 0);
   }
-  return title;
+  return inScript(title, language());
 }
 
 /** `item` ({ source, title }) with this screen's title; the same object when nothing changes. */

@@ -55,15 +55,15 @@ public final class Titles: Sendable {
     }
   }
 
-  /// `title` of `source` as this screen shows it, for now its own when Yolo
-  /// must be asked.
+  /// `title` of `source` as this screen shows it, for now its own, in this
+  /// screen's script, when Yolo must be asked.
   public func shown(_ title: String?, of source: JSONValue?) -> String? {
     guard let title, let source, let key = Self.key(source, title), let language = ShownLanguage.tag, !Self.written(title, in: language) else { return title }
     return store.withLock { store in
       if let known = store.known[key] { return known }
       let item = Item(source: source, title: title)
       if store.asks[key, default: 0] < Self.maxAsks, !store.waiting.contains(item) { store.waiting.append(item) }
-      return title
+      return Self.inScript(title, language)
     }
   }
 
@@ -102,13 +102,27 @@ public final class Titles: Sendable {
     }
   }
 
+  /// `text` in the characters `language` is written in: Traditional Chinese
+  /// in Simplified, the Chinese a screen shows (`inScript()` in the core).
+  static func inScript(_ text: String, _ language: String) -> String {
+    guard language.lowercased().hasPrefix("zh"), isChinese(text) else { return text }
+    guard let simplified = text.applyingTransform(StringTransform("Hant-Hans"), reverse: false) else { return text }
+    // The system reads every 乾 as 干, these words' too.
+    return ["隆", "坤"].reduce(simplified) { text.contains("乾\($1)") ? $0.replacingOccurrences(of: "干\($1)", with: "乾\($1)") : $0 }
+  }
+
+  private static func isChinese(_ text: String) -> Bool {
+    func has(_ pattern: String) -> Bool { text.range(of: pattern, options: .regularExpression) != nil }
+    return has(#"\p{Script=Han}"#) && !has(#"[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]"#)
+  }
+
   /// Whether `text` is written for someone who reads `language`, by its
   /// script (`writtenIn()` in the core).
   static func written(_ text: String, in language: String) -> Bool {
     func has(_ pattern: String) -> Bool { text.range(of: pattern, options: .regularExpression) != nil }
     let others = #"[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]"#
     switch language.split(separator: "-").first?.lowercased() {
-    case "zh": return has(#"\p{Script=Han}"#) && !has(others)
+    case "zh": return isChinese(text) && inScript(text, language) == text
     case "en": return has(#"\p{Script=Latin}"#) && !has(#"\p{Script=Han}"#) && !has(others)
     default: return true
     }
