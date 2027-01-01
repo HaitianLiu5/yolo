@@ -35,6 +35,12 @@ hls.js is bundled with the player as a separate chunk that only the `<video>` en
 
 The build copies the Latin, Simplified Chinese, Japanese, and Korean faces at weight 400, and the Latin and Simplified Chinese faces at weight 700 for danmaku, from the `@fontsource` packages, and the player serves them from its own origin under `/lib/fonts/`. Browsers load only the Unicode-ranged font files needed for the active subtitle text instead of relying on a system or Plex-provided font collection.
 
+### OpenCC
+
+- **License**: Apache-2.0
+- **Source**: https://github.com/BYVoid/OpenCC
+- **Usage**: The Traditional to Simplified Chinese tables in `service/core/src/simplified.js`, taken from its `TSCharacters` and `TSPhrases` dictionaries and reduced to one reading each
+
 ### yt-dlp
 
 - **License**: Unlicense

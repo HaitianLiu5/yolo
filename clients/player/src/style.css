@@ -2023,6 +2023,11 @@ html, body {
   color: var(--text-secondary);
 }
 
+#eps-details svg {
+  width: 20px;
+  height: 20px;
+}
+
 /* --- Home header: the logo and Ask on the left, within the driver's reach in
    the car; search; settings ------------------------------------------------ */
 
@@ -4550,9 +4555,20 @@ dialog.picker {
   left: 6px;
 }
 
-/* What an item is can be asked with a mouse without editing the row, and
-   the card under it lights up. */
+/* A mouse needs no finger's target, which would cover the poster. What an
+   item is can be asked with one without editing the row, and the card under
+   it lights up. */
 @media (hover: hover) and (pointer: fine) {
+  .card-action {
+    width: 32px;
+    height: 32px;
+  }
+
+  .card-action svg {
+    width: 18px;
+    height: 18px;
+  }
+
   .browse-card:hover .browse-card-thumb {
     filter: brightness(1.12);
     box-shadow: 0 0 0 2px oklch(100% 0 0 / 0.85);

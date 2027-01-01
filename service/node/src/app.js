@@ -341,7 +341,7 @@ export function createNodeApp({
   // knows; the rest are looked up in the background.
   v1.post("/titles", async (c) => {
     const input = await json(c);
-    const items = (Array.isArray(input.items) ? input.items : []).slice(0, MAX_TITLES).map((item) => ({ source: normalizeSource(item?.source), title: String(item?.title ?? ""), kind: item?.kind ?? null }));
+    const items = (Array.isArray(input.items) ? input.items : []).slice(0, MAX_TITLES).map((item) => ({ source: normalizeSource(item?.source), title: String(item?.title ?? ""), kind: item?.kind ?? null, about: item?.about && typeof item.about === "object" ? item.about : null }));
     if (typeof input.language !== "string" || !input.language) throw new YoloError("invalid_request", "language is required");
     return c.json(metadata ? await metadata.titles(items, input.language) : { titles: items.map(() => null), pending: false });
   });
@@ -413,6 +413,11 @@ export function createNodeApp({
   });
   const home = createHome({ sources, listed: matched, logger });
   v1.post("/home/rows", async (c) => c.json(await home.rows(await json(c))));
+  v1.get("/library/rows/:type", async (c) => {
+    const row = await sources.row(c.req.param("type"));
+    const items = (await matched(row.items)).map((item) => ({ ...brief(item), ...(item.about?.addedAt ? { addedAt: item.about.addedAt } : {}) }));
+    return c.json({ ...row, items });
+  });
   v1.get("/library/:libraryId/items", async (c) => {
     const page = await sources.items(c.req.param("libraryId"), { offset: c.req.query("offset"), limit: c.req.query("limit") });
     return c.json({ ...page, items: await listed(page.items) });

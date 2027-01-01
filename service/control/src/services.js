@@ -1,5 +1,5 @@
 import {
-  CANVAS_LIMITS, CONTROL_ACTIONS, danmakuSettingsPatch, formatTimestamp, isClaimed, isFinished, isHttpUrl, isSourceKey, normalizeSource, OWNER_PROFILE, parseTimestamp, skipTarget, sourceFromRef,
+  CANVAS_LIMITS, CONTROL_ACTIONS, danmakuSettingsPatch, detailsInScript, formatTimestamp, inScript, isClaimed, isFinished, isHttpUrl, isSourceKey, normalizeSource, OWNER_PROFILE, parseTimestamp, skipTarget, sourceFromRef,
   sourceKey, toYoloError, writtenIn, YoloError,
 } from "@useyolo/core";
 import * as queueStore from "./store/queue.js";
@@ -23,6 +23,8 @@ import { claimSource } from "./sources.js";
 // Hub Durable Object in the Worker; `node` wraps nodeFetch().
 
 const METADATA_TIMEOUT_MS = 20_000;
+// A row reads whole libraries, a large one's episodes included.
+const ROW_TIMEOUT_MS = 25_000;
 // A screen rebuilding its own stream never asks whether to replace it.
 const REBUILDS = new Set(["recovery", "seek", "quality", "tracks"]);
 // Queueing an item with the ones after it in its run: a source may list a
@@ -214,13 +216,31 @@ export function createServices({
   // Items with their titles in the asking screen's language (`language`,
   // null for an agent), from what the node knows; `originalTitle` keeps the
   // one replaced, by which a screen knows the item in the Hub's messages.
-  // Without the node, or from one before it could, they stay as they are.
+  // What is left in the language's other script, a web video's own title or
+  // any without the node, is written in the screen's.
   async function inShownLanguage(items) {
-    const wanted = !language ? [] : items.flatMap((item, index) => {
-      if (!item?.title || writtenIn(item.title, language)) return [];
+    if (!language) return items;
+    return (await translated(items)).map((item) => {
+      if (!item?.title) return item;
+      const { title, ...words } = detailsInScript({
+        title: item.title,
+        ...(item.episodeTitle ? { episodeTitle: inScript(item.episodeTitle, language) } : {}),
+        ...(item.description ? { description: item.description } : {}),
+        ...(item.genres ? { genres: item.genres } : {}),
+      }, language);
+      return { ...item, ...words, ...(title === item.title ? {} : { title, originalTitle: item.originalTitle ?? item.title }) };
+    });
+  }
+
+  async function translated(items) {
+    const wanted = items.flatMap((item, index) => {
+      // One that says more than its title, the home's large picture, has
+      // that put in the language too.
+      const about = item?.description ? { description: item.description, genres: item.genres ?? [] } : null;
+      if (!item?.title || (writtenIn(item.title, language) && !about)) return [];
       try {
         const source = item.source ?? sourceFromRef(item.id);
-        return source?.plugin ? [{ index, source, title: item.title, kind: item.kind ?? null }] : [];
+        return source?.plugin ? [{ index, source, title: item.title, kind: item.kind ?? null, ...(about ? { about } : {}) }] : [];
       } catch {
         return [];
       }
@@ -238,7 +258,7 @@ export function createServices({
       if (!found) return;
       const item = items[index];
       shown[index] = {
-        ...item, title: found.title, originalTitle: item.title,
+        ...item, ...(found.title ? { title: found.title, originalTitle: item.title } : {}), ...found.about,
         ...(item.episodeTitle && found.episodeTitle ? { episodeTitle: found.episodeTitle } : {}),
       };
     });
@@ -342,6 +362,20 @@ export function createServices({
       }
       return shown;
     });
+  }
+
+  // Every item of every library of a type, from the node. The previous
+  // release's node has no row: its libraries' newest pages stand in.
+  async function rowItems(type) {
+    try {
+      return await node.get(`/internal/v1/library/rows/${type}`, {}, { timeoutMs: ROW_TIMEOUT_MS });
+    } catch (error) {
+      if (error?.code !== "not_found") throw error;
+      const { libraries = [] } = await node.get("/internal/v1/library");
+      const pages = await Promise.all(libraries.filter((library) => library.type === type)
+        .map((library) => node.get(`/internal/v1/library/${encodeURIComponent(library.id)}/items`, { limit: 200 })));
+      return { items: pages.flatMap((page) => page.items ?? []) };
+    }
   }
 
   const profileOf = (owner) => (typeof owner === "string" ? OWNER_PROFILE : owner.profileId);
@@ -610,6 +644,29 @@ export function createServices({
       return node.get("/internal/v1/library");
     },
 
+    // Every movie or every show, whichever library holds it, as one list
+    // (Agent Note 2026-10-07-v1-http-api): what is not watched yet first,
+    // then what is, each newest first. A show is as new as its newest
+    // episode, and one watched to its end comes forward with the next.
+    async libraryRow({ type, offset = 0, limit = 50 }) {
+      if (type !== "movie" && type !== "show") throw new YoloError("invalid_request", "type must be movie or show");
+      const start = Math.max(0, Math.floor(Number(offset) || 0));
+      const count = Math.min(200, Math.max(1, Math.floor(Number(limit) || 50)));
+      const owner = await viewer();
+      const [{ items = [], ...row }, seen] = await Promise.all([
+        rowItems(type),
+        historyStore.watchedEntries(db, owner),
+      ]);
+      const watched = new Set(items.filter((item) => {
+        // A show is watched when all of its episodes are.
+        const total = Number(item.episodes) || 0;
+        if (!total) return Boolean(item.watched) || seen.keys.has(item.id);
+        return Math.max(Number(item.watchedEpisodes) || 0, seen.counts.get(item.id) ?? 0) >= total;
+      }));
+      const ordered = [...items].sort((left, right) => watched.has(left) - watched.has(right) || (right.addedAt ?? 0) - (left.addedAt ?? 0));
+      return { ...row, total: items.length, offset: start, items: await inShownLanguage(await withHistory(ordered.slice(start, start + count))) };
+    },
+
     artwork: (itemId, variant) => node.request(`/internal/v1/library/items/${encodeURIComponent(itemId)}/artwork`, {
       query: { variant }, raw: true,
     }),
@@ -697,7 +754,7 @@ export function createServices({
       const shown = await inShownLanguage(items);
       // The run is named for its show, as its episodes' titles start.
       const show = shown.find((item) => item.originalTitle && sequence?.title && item.originalTitle.startsWith(`${sequence.title} S`));
-      const title = show ? show.title.replace(/ S\d+E\d+.*$/, "") : sequence?.title ?? null;
+      const title = show ? show.title.replace(/ S\d+E\d+.*$/, "") : sequence?.title ? inScript(sequence.title, language) : null;
       return { title, items: shown };
     },
 
@@ -708,7 +765,13 @@ export function createServices({
         .map((item) => ({ source: normalizeSource(item?.source), title: String(item?.title ?? "").slice(0, 500) }));
       if (!language || !asked.length) return { titles: asked.map(() => null), pending: false };
       const { titles, pending } = await node.post("/internal/v1/titles", { items: asked, language }, { timeoutMs: TITLES_TIMEOUT_MS });
-      return { titles: titles.map((found) => found?.title ?? null), pending: Boolean(pending) };
+      return {
+        titles: asked.map(({ title }, index) => {
+          const shown = inScript(titles[index]?.title ?? title, language);
+          return shown === title ? null : shown;
+        }),
+        pending: Boolean(pending),
+      };
     },
 
     // Details from the source in Yolo's one shape, merged with the work a
@@ -727,7 +790,7 @@ export function createServices({
         historyStore.getHistoryEntry(db, target.playing?.profile && target.playing.profile.id !== OWNER_PROFILE
           ? { userId, profileId: target.playing.profile.id } : await viewer(), key),
       ]);
-      const { progress: sourceProgress, ...fields } = details ?? {};
+      const { progress: sourceProgress, ...fields } = detailsInScript(details, language) ?? {};
       const duration = fields.duration ?? target.playing?.item?.duration ?? entry?.duration ?? null;
       const position = target.playing ? target.playing.position : entry?.position ?? null;
       let progress = null;
@@ -1480,14 +1543,19 @@ export function createServices({
       const hero = answer.hero ?? [];
       const rows = answer.rows ?? [];
       const whys = [...hero, ...rows].map(({ why }) => why).filter((why) => why?.id);
-      const listed = new Map([...hero, ...rows.flatMap((row) => row.items)].map((item) => [item.id, item]));
+      const listed = new Map([...rows.flatMap((row) => row.items), ...hero].map((item) => [item.id, item]));
       const [items, liked] = await Promise.all([
         withHistory([...listed.values()]).then(inShownLanguage),
         inShownLanguage(whys.map(({ id, title }) => ({ id, title }))),
       ]);
       const shown = new Map(items.map((item) => [item.id, item]));
       const names = new Map(liked.map(({ id, title }) => [id, title]));
-      const named = (entry) => (entry.why?.id ? { ...entry, why: { ...entry.why, title: names.get(entry.why.id) ?? entry.why.title } } : entry);
+      const named = (entry) => ({
+        ...entry,
+        ...(entry.genre ? { genre: inScript(entry.genre, language) } : {}),
+        ...(entry.why?.id ? { why: { ...entry.why, title: names.get(entry.why.id) ?? entry.why.title } } : {}),
+        ...(entry.why?.genre ? { why: { ...entry.why, genre: inScript(entry.why.genre, language) } } : {}),
+      });
       return {
         available: true,
         hero: hero.map((item) => named({ ...item, ...shown.get(item.id), why: item.why })),

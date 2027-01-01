@@ -80,6 +80,10 @@ function toSource(sourceId, input) {
   return normalizeSource({ ...input, plugin: sourceId });
 }
 
+// A row reads its libraries in pages of this many items, up to a bound.
+const ROW_PAGE = 200;
+const ROW_LIBRARY_MAX = 5000;
+
 const FOLLOW_KINDS = new Set(["channel", "schedule", "team"]);
 const LIVE_STATES = new Set(["upcoming", "live", "ended"]);
 const FOLLOW_TITLE_MAX = 200;
@@ -494,6 +498,29 @@ export function createSourceRegistry() {
         offset: result.offset ?? page.offset,
         items: (result.items ?? []).map((item) => presentItem(entry.id, item)),
       };
+    },
+
+    // Every item of every library of one type, for the row screens draw of
+    // them; the control plane orders it (Agent Note 2026-10-07-v1-http-api).
+    async row(type) {
+      const { libraries, unavailable = [] } = await this.libraries();
+      const wanted = libraries.filter((library) => library.type === type);
+      const settled = await Promise.allSettled(wanted.map(async (library) => {
+        const items = [];
+        while (items.length < ROW_LIBRARY_MAX) {
+          const page = await this.items(library.id, { offset: items.length, limit: ROW_PAGE });
+          items.push(...page.items);
+          if (!page.items.length || (page.total != null ? items.length >= page.total : page.items.length < ROW_PAGE)) break;
+        }
+        return items;
+      }));
+      if (settled.length && settled.every((result) => result.status === "rejected")) throw toYoloError(settled[0].reason);
+      const items = new Map();
+      settled.forEach((result, index) => {
+        if (result.status === "rejected") unavailable.push({ source: wanted[index].source, error: toYoloError(result.reason).message });
+        else for (const item of result.value) if (!items.has(item.id)) items.set(item.id, item);
+      });
+      return { items: [...items.values()], ...(unavailable.length ? { unavailable } : {}) };
     },
 
     async children(itemId) {

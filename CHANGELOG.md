@@ -2,6 +2,51 @@
 
 Each release of Yolo has one section here, newest first. The prose says what changed for an owner; the `yolo-upgrade` block is what `npm run yolo -- upgrade` reads before it asks the owner for approval: the internal protocol, the D1 migrations the release adds, new Worker secrets and node settings, new Cloudflare resources, whether the node restarts, whether a rollback needs the database restored, and the actions only a person can take. The format and the release procedure are in [versions and releases](.agents/notes/implemented/process/2026-10-13-versions-and-releases.md).
 
+## v0.25.0 (2027-01-01)
+
+Movies and TV shows put what is new and not watched yet first, the same on every screen.
+
+- **One order across libraries.** Movies and TV Shows mixed nothing: each library followed the one before it, so a show added yesterday to the second library came after everything in the first. All libraries of a kind are now one list, newest first, on the web, in the car, and in the Apple apps, and on the See all pages.
+- **A show is as new as its newest episode,** so one that gets an episode comes forward.
+- **What you have watched goes to the end.** A show watched to its end comes back to the front when it gets another episode.
+- **A show is marked watched only when all of its episodes are.** The Apple apps marked a Plex show after one episode. Shows in folders now count the episodes watched in Yolo.
+- **Upgrade order** is the usual one. There is no migration, and the protocols are unchanged. **Rollback** is the code alone.
+
+```yolo-upgrade
+{
+  "protocol": 1,
+  "migrations": [],
+  "secrets": [],
+  "settings": [],
+  "resources": [],
+  "node": "restart",
+  "rollback": "code",
+  "human": []
+}
+```
+
+## v0.24.1 (2027-01-01)
+
+A screen in Chinese shows Chinese, and in Simplified characters.
+
+- **A show's details are in one language.** Its title and synopsis no longer stay in English above a second synopsis in Chinese. The large picture on the home reads the same way. English shows only where no database has Chinese.
+- **Traditional Chinese is shown in Simplified**: titles, synopses, genres, and names, everywhere, for what is already in the library and history too. A film takes its mainland title where a database has one.
+- **The details button on a poster is smaller** under a mouse, and so are the other buttons there.
+- **Upgrade order** is the usual one. There is no migration, and the protocols are unchanged. **Rollback** is the code alone.
+
+```yolo-upgrade
+{
+  "protocol": 1,
+  "migrations": [],
+  "secrets": [],
+  "settings": [],
+  "resources": [],
+  "node": "restart",
+  "rollback": "code",
+  "human": []
+}
+```
+
 ## v0.24.0 (2027-01-01)
 
 A home with something to watch on it, on the web and in the car.

@@ -3,8 +3,7 @@ import { language, t } from "./i18n.js";
 
 // Every movie or every show on one page, from its row's See all (/movies,
 // /shows), as the iPhone app's: a grid of posters and the orders to put it
-// in. Every page of every library of the kind is read, since an order is of
-// all of them; what has come shows meanwhile. browse.js gives it the cards
+// in. Every page of them is read, since an order is of all of them; what has come shows meanwhile. browse.js gives it the cards
 // and the requests.
 
 const ARROW = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M4 12l1.41 1.41L11 7.83V20h2V7.83l5.58 5.59L20 12l-8-8-8 8z"/></svg>';
@@ -33,13 +32,20 @@ function watchedRank(item) {
   return item.resumeAt > 0 ? 1 : 0;
 }
 
-/** `items`, as Yolo lists them (the newest first), in an order. */
+/**
+ * `items`, as Yolo lists them (not watched yet first, newest first), in an
+ * order. What was watched stays last by date, whichever way it turns.
+ */
 function sorted(items, { id, ascending }, places) {
   if (id === "random") {
     for (const item of items) if (!places.has(item.id)) places.set(item.id, Math.random());
     return [...items].sort((a, b) => places.get(a.id) - places.get(b.id));
   }
-  if (id === "added") return ascending ? [...items].reverse() : items;
+  if (id === "added") {
+    if (!ascending) return items;
+    const turned = [...items].reverse();
+    return [...turned.filter((item) => watchedRank(item) < 2), ...turned.filter((item) => watchedRank(item) === 2)];
+  }
   const compare = {
     title: (a, b) => collator.compare(sortTitle(a), sortTitle(b)),
     year: (a, b) => (a.year || 0) - (b.year || 0),
@@ -51,14 +57,13 @@ function sorted(items, { id, ascending }, places) {
 /**
  * @param {object} options
  * @param {HTMLElement} options.scroller  what scrolls the page
- * @param {() => Promise<object[]>} options.libraries  the owner's libraries
- * @param {(library: object, offset: number) => Promise<object>} options.page  one page of a library
- * @param {(library: object, page: object) => { next: number, done: boolean }} options.cursor  where it goes on
- * @param {(pages: object[]) => object[]} options.merge  pages' items, each once
+ * @param {(type: string, offset: number) => Promise<object>} options.page  one page of every movie or show
+ * @param {(row: null, page: object) => { next: number, done: boolean }} options.cursor  where it goes on
+ * @param {(page: object, seen: Set<string>) => object[]} options.unseen  a page's items that did not come yet
  * @param {(grid: HTMLElement, items: object[], options: { type: string }) => void} options.append  cards at the grid's end
  * @param {(grid: HTMLElement) => void} options.skeletons  the grid while its first items are on their way
  */
-export function createLibraryPage({ scroller, libraries, page, cursor, merge, append, skeletons }) {
+export function createLibraryPage({ scroller, page, cursor, unseen, append, skeletons }) {
   const title = document.getElementById("library-title");
   const orders = document.getElementById("library-orders");
   const grid = document.getElementById("library-grid");
@@ -151,8 +156,8 @@ export function createLibraryPage({ scroller, libraries, page, cursor, merge, ap
       skeletons(grid);
       grid.setAttribute("aria-busy", "true");
     }
-    // Shows items as they come only on a page with none yet, and only up to
-    // the first library still on its way, so what is drawn stays in place.
+    // Shows items as they come only on a page with none yet, so what is
+    // drawn stays in place.
     const show = (next) => {
       if (!next.length) return;
       items = next;
@@ -160,27 +165,20 @@ export function createLibraryPage({ scroller, libraries, page, cursor, merge, ap
       grid.removeAttribute("aria-busy");
     };
     try {
-      const reads = (await libraries()).filter((library) => library.type === type).map((library) => ({ library, pages: [], done: false }));
-      if (!current()) return;
-      const soFar = () => {
-        const open = reads.findIndex((read) => !read.done);
-        return merge(reads.slice(0, open < 0 ? undefined : open + 1).flatMap((read) => read.pages));
-      };
-      const results = await Promise.allSettled(reads.map(async (read) => {
-        for (let offset = 0; !read.done;) {
-          const answer = await page(read.library, offset);
-          if (!current()) return;
-          read.pages.push(answer);
-          ({ next: offset, done: read.done } = cursor(read.library, answer));
-          if (first) show(soFar());
-        }
-      }));
-      if (!current()) return;
-      const failed = results.find((result) => result.status === "rejected");
-      const all = merge(reads.flatMap((read) => read.pages));
+      const all = [];
+      const seen = new Set();
+      let unavailable = null;
+      for (let offset = 0, done = false; !done;) {
+        const answer = await page(type, offset);
+        if (!current()) return;
+        all.push(...unseen(answer, seen));
+        unavailable ??= answer.unavailable?.[0] ?? null;
+        ({ next: offset, done } = cursor(null, answer));
+        if (first) show([...all]);
+      }
       // A library that did not answer leaves what the page shows already.
-      if (!failed || first) show(all);
-      if (failed) throw failed.reason;
+      if (!unavailable || first) show(all);
+      if (unavailable) throw new Error(unavailable.error);
       complete = true;
       if (!all.length) {
         items = [];

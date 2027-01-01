@@ -383,6 +383,9 @@ export function createV1App({ getContext, issueRealtimeTicket, measureRelay, log
       },
     });
   });
+  app.get("/library/rows/:type", read, async (c) => c.json(await svc(c).libraryRow({
+    type: c.req.param("type"), offset: c.req.query("offset"), limit: c.req.query("limit"),
+  })));
   app.get("/library/:libraryId/items", read, async (c) => c.json(await svc(c).browse({
     libraryId: c.req.param("libraryId"),
     offset: Number(c.req.query("offset")) || 0,

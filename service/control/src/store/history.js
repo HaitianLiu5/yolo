@@ -110,6 +110,17 @@ export async function historyEntries(db, owner, keys) {
   return entries;
 }
 
+// What a profile watched: the source keys of watched entries, and how many
+// of each show's are. History is bounded, so this is one short read however
+// large the library is.
+export async function watchedEntries(db, owner) {
+  const scope = profileScope(owner, "history");
+  const { results } = await db.prepare(`SELECT source_key, show_key FROM ${scope.table} WHERE ${scope.match} AND ${WATCHED}`).bind(...scope.binds).all();
+  const counts = new Map();
+  for (const { show_key: show } of results) if (show) counts.set(show, (counts.get(show) ?? 0) + 1);
+  return { keys: new Set(results.map((row) => row.source_key)), counts };
+}
+
 // How many entries of each show or season (by its source key) are watched.
 export async function watchedCounts(db, owner, keys) {
   const scope = profileScope(owner, "history");

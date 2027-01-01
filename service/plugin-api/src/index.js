@@ -114,7 +114,8 @@ export { agentInstructions, agentRequestText } from "./agent.js";
  * @property {Array<{ name: string, role?: string }>} [people]  The cast (the default role) and the "director"s.
  * @property {number} [rating]  Out of 10.
  * @property {string} [contentRating]
- * @property {number} [addedAt]  When it came into the library, in epoch milliseconds.
+ * @property {number} [addedAt]  When it came into the library, for a show when its
+ *   newest episode did, in epoch milliseconds.
  */
 
 /**
