@@ -2,6 +2,28 @@
 
 Each release of Yolo has one section here, newest first. The prose says what changed for an owner; the `yolo-upgrade` block is what `npm run yolo -- upgrade` reads before it asks the owner for approval: the internal protocol, the D1 migrations the release adds, new Worker secrets and node settings, new Cloudflare resources, whether the node restarts, whether a rollback needs the database restored, and the actions only a person can take. The format and the release procedure are in [versions and releases](.agents/notes/implemented/process/2026-10-13-versions-and-releases.md).
 
+## v0.23.0 (2027-01-01)
+
+Every movie and every show on a page of its own, on the web and in the car.
+
+- **See all** beside Movies and TV Shows opens all of them as a grid of posters, ordered by date added, title, year, unwatched, or at random. Press an order again to turn it around. Chinese titles sort by pinyin.
+- **Back from a show or the player returns to that page**, where it was scrolled, when it was opened from there.
+- **The Apple apps are tidier:** captions and labels that repeated what the screen already shows are gone.
+- **Upgrade order** is the usual one. There is no migration, and the protocols are unchanged. **Rollback** is the code alone.
+
+```yolo-upgrade
+{
+  "protocol": 1,
+  "migrations": [],
+  "secrets": [],
+  "settings": [],
+  "resources": [],
+  "node": "restart",
+  "rollback": "code",
+  "human": []
+}
+```
+
 ## v0.22.0 (2026-12-26)
 
 Far from home, video takes the faster of Tailscale and the relay.

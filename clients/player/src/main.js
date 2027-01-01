@@ -23,7 +23,7 @@ import { setTitlesListener, shownTitle } from "./titles.js";
 import { endedMessage, initUpNext, showingFinished } from "./up-next.js";
 import { createOwnActions, createSettledCommands, danmakuToApply, missedCommands, subtitlesToFollow } from "./missed-commands.js";
 import {
-  clearSearch, dropStartData, dropWaitingTap, forgetShownRows, loadBrowseScreen, openEpisodes, prefetchHome,
+  clearSearch, dropStartData, dropWaitingTap, forgetShownRows, loadBrowseScreen, openEpisodes, openLibrary, prefetchHome,
   setBrowseContext, showCachedHome, startPlayback, tapsSoFar, continueOnThisScreen,
 } from "./browse.js";
 import { updateAudioUI, updateSubsUI } from "./track-menus.js";
@@ -246,6 +246,10 @@ initRouter((route, navigation) => {
     loadRoute(generation, enterBrowseRoute, (error) => t("Failed to load home screen: {error}", { error: error.message }));
     return;
   }
+  if (route.view === "library") {
+    loadRoute(generation, (next) => enterLibraryRoute(route, next), (error) => t("Failed to load home screen: {error}", { error: error.message }));
+    return;
+  }
   if (route.view === "show" && navigation?.source === "popstate") {
     loadRoute(generation, (next) => enterShowRoute(route, next), (error) => t("Failed to load show: {error}", { error: error.message }));
     return;
@@ -288,6 +292,11 @@ async function enterBrowseRoute(generation) {
   const isCurrent = () => generation === routeTransitionGeneration && parseRoute().view === "browse";
   if (!isCurrent()) return;
   await loadBrowseScreen({ isCurrent });
+}
+
+async function enterLibraryRoute(route, generation) {
+  await leavePlayback({ keep: true });
+  if (generation === routeTransitionGeneration) openLibrary(route.type);
 }
 
 async function enterSettingsRoute(generation) {
@@ -1119,12 +1128,19 @@ async function resumeFromHub({ tappedFirst = false } = {}) {
   await showRoute();
 }
 
-// The address's own screen, with nothing to resume: the home screen, a
-// show's episodes over it (kept when a start opened them already), or
+// The address's own screen, with nothing to resume: the home screen, every
+// movie or show, a show's episodes over it (kept when a start opened them already), or
 // settings over it once Yolo has welcomed the page.
 async function showRoute() {
   const route = parseRoute();
   const isCurrent = () => parseRoute().view === route.view;
+  if (route.view === "library") {
+    // The home screen asks Yolo itself once the owner goes there.
+    if (state.welcomed) dropStartData();
+    openLibrary(route.type, { again: false });
+    preloadEngine();
+    return;
+  }
   const home = loadBrowseScreen({ isCurrent, revealBrowse: route.view !== "show" });
   preloadEngine();
   // A show's episodes do not wait for the libraries' rows behind them.
@@ -1170,9 +1186,10 @@ function showStart({ boot = true } = {}) {
   state.cachedHub = kept.hub ? { ...kept.hub, positionAt: null } : null;
   if (Array.isArray(kept.devices)) state.devices = kept.devices;
   const route = parseRoute();
-  const resuming = route.view === "show" || route.view === "settings" ? null : resumeDecision(state.cachedHub, getCredential()?.deviceId);
+  const elsewhere = route.view === "show" || route.view === "library";
+  const resuming = elsewhere || route.view === "settings" ? null : resumeDecision(state.cachedHub, getCredential()?.deviceId);
   // Under the loading screen, the rows wait drawn, should Yolo resume nothing.
-  showCachedHome(kept.rows, { reveal: !resuming && route.view !== "show" });
+  showCachedHome(kept.rows, { reveal: !resuming && !elsewhere });
   remote.update();
   if (resuming && !resuming.finished) {
     startLoading = true;

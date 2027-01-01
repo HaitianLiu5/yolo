@@ -50,7 +50,7 @@ function slideFor(item) {
     show ? (item.episodes ? host.episodeCount(item.episodes) : null) : runtime(item.duration),
     item.genres.map(genreName).join(", "),
     item.contentRating,
-    item.rating ? `★ ${item.rating.toFixed(1)}` : null,
+    item.rating ? `★\u00a0${item.rating.toFixed(1)}` : null,
   );
   const play = h("button", { type: "button", class: "browse-button with-icon primary hero-play", "aria-label": t("Play {title}", { title: item.title }), html: icons.play });
   play.append(t("Play"));
