@@ -25,13 +25,16 @@ final class Browser {
   /// 2026-11-04-living-home-and-media-pool): what is on now, what is new,
   /// and last night's games. One it cannot give keeps what the home shows.
   private(set) var feed = Feed()
+  /// The large pictures and the rows that suit what was watched (Agent Note
+  /// 2027-01-01-home-recommendations); also kept when one cannot be had.
+  private(set) var home = HomeRows()
   private(set) var loaded = false
   /// The rows of the first load still on their way, which the home shows as
   /// skeletons; a later load keeps the rows it has. Rows that may never come
   /// (what is on, what is new, events) have none.
   private(set) var pending: Set<PendingRow> = Set(PendingRow.allCases)
 
-  enum PendingRow: CaseIterable { case history, movies, shows }
+  enum PendingRow: CaseIterable { case home, history, movies, shows }
   private(set) var error: String?
 
   init(api: APIClient) {
@@ -40,6 +43,7 @@ final class Browser {
 
   func load() async {
     async let feedLoad: Void = refreshFeed()
+    async let homeLoad: Void = refreshHome()
     async let historyResult = Self.attempt { try await self.api.history() }
     async let librariesResult = Self.attempt { try await self.api.libraries() }
     let (history, libraries) = await (historyResult, librariesResult)
@@ -82,6 +86,7 @@ final class Browser {
     // not a failure; the next load shows the rows.
     if let failure, !Self.cancelled(failure) { self.error = Self.describe(failure) } else if failure == nil { self.error = nil }
     await feedLoad
+    await homeLoad
     // Nor has it loaded: the skeletons stay for the next one.
     guard !Task.isCancelled else { return }
     pending = []
@@ -124,6 +129,11 @@ final class Browser {
     guard let items = try? await api.history() else { return false }
     history = items
     return true
+  }
+
+  private func refreshHome() async {
+    if let home = try? await api.homeRows() { self.home = home }
+    settled(.home)
   }
 
   /// Asks Yolo for the rows again.

@@ -46,7 +46,12 @@ struct CardsAcross {
 
 struct HomeScreen: View {
   @Environment(AppModel.self) private var model
+  @Environment(\.horizontalSizeClass) private var sizeClass
   @State private var path = NavigationPath()
+  @State private var turns = FeatureTurns()
+
+  /// The large picture, or its place, leads and runs under the status bar.
+  private var featured: Bool { model.browser.map { !$0.home.features.isEmpty || $0.pending.contains(.home) } ?? false }
 
   var body: some View {
     NavigationStack(path: $path) {
@@ -64,6 +69,11 @@ struct HomeScreen: View {
             if let error = browser.error {
               Text(error).foregroundStyle(.secondary).padding(.horizontal, CardsAcross.margin)
             }
+            if !browser.home.features.isEmpty {
+              FeatureHero(features: browser.home.features, turns: turns)
+            } else if browser.pending.contains(.home) {
+              Color.clear.containerRelativeFrame(.vertical) { height, _ in FeatureHero.height(of: height, regular: sizeClass == .regular) }
+            }
             // What is on now comes before what was playing, as on the
             // player's home (Agent Note 2026-11-04-living-home-and-media-pool).
             FeedShelf(title: Text("Live now"), items: browser.feed.row("live"))
@@ -76,8 +86,14 @@ struct HomeScreen: View {
             if !watching.isEmpty {
               ContinueShelf(cards: watching)
             }
+            if let recent = browser.home.recent {
+              Shelf(title: Text(recent.title), items: recent.items, landscape: true, small: true, new: recent.new())
+            }
             FeedShelf(title: Text("New for you"), items: browser.feed.row("new"))
             FeedShelf(title: Text("Replays"), items: browser.feed.row("replays"))
+            ForEach(browser.home.suited) { row in
+              Shelf(title: Text(row.title), items: row.items, landscape: false)
+            }
             ForEach(browser.events) { row in
               Shelf(title: Text(row.library.title), items: row.items, landscape: true, small: true)
             }
@@ -91,7 +107,7 @@ struct HomeScreen: View {
             } else if browser.pending.contains(.shows) {
               SkeletonShelf(landscape: false)
             }
-            if browser.loaded && browser.feed.rows.isEmpty && model.continueWatching.isEmpty && browser.events.isEmpty && browser.movies.isEmpty && browser.shows.isEmpty && browser.error == nil {
+            if browser.loaded && browser.feed.rows.isEmpty && browser.home.isEmpty && model.continueWatching.isEmpty && browser.events.isEmpty && browser.movies.isEmpty && browser.shows.isEmpty && browser.error == nil {
               Text("Nothing here yet")
                 .foregroundStyle(.secondary).padding(.horizontal, CardsAcross.margin)
             }
@@ -99,6 +115,7 @@ struct HomeScreen: View {
           .padding(.bottom)
         }
       }
+      .ignoresSafeArea(edges: featured ? .top : [])
       .refreshable { await model.browser?.load() }
       .navigationTitle(t("Home"))
       // No title over the rows: the tab bar already says Home, so the first
@@ -115,6 +132,21 @@ struct HomeScreen: View {
     .onChange(of: model.player.isPresented) { _, shown in
       if !shown { Task { await model.browser?.load() } }
     }
+  }
+}
+
+/// What a card's corner says: New, a start time, or Live.
+struct CardBadge: View {
+  let text: String
+  var live = false
+
+  var body: some View {
+    Text(text)
+      .font(.caption2.bold())
+      .padding(.horizontal, 6).padding(.vertical, 2)
+      .background(live ? Color.red : Color.black.opacity(0.6), in: Capsule())
+      .foregroundStyle(.white)
+      .padding(6)
   }
 }
 
@@ -200,12 +232,7 @@ struct FeedCard: View {
       }
       .overlay(alignment: .topLeading) {
         if let badge = item.badgeText {
-          Text(badge)
-            .font(.caption2.bold())
-            .padding(.horizontal, 6).padding(.vertical, 2)
-            .background(item.isLive ? Color.red : Color.black.opacity(0.6), in: Capsule())
-            .foregroundStyle(.white)
-            .padding(6)
+          CardBadge(text: badge, live: item.isLive)
         }
       }
       .overlay(alignment: .bottomLeading) {
@@ -265,6 +292,8 @@ struct Shelf: View {
   /// Landscape cards at about the posters' size, several across.
   var small = false
   var all: LibraryGrid.Kind?
+  /// The cards that say New.
+  var new: Set<String> = []
 
   /// Enough cards for a row; See All shows the rest.
   static let shown = 20
@@ -278,7 +307,7 @@ struct Shelf: View {
       ScrollView(.horizontal, showsIndicators: false) {
         LazyHStack(alignment: .top, spacing: CardsAcross.spacing) {
           ForEach(items.prefix(Self.shown)) { item in
-            ItemCard(item: item, landscape: landscape)
+            ItemCard(item: item, landscape: landscape, new: new.contains(item.id))
               .containerRelativeFrame(.horizontal, count: across.count, span: across.span, spacing: CardsAcross.spacing)
           }
         }
@@ -399,6 +428,8 @@ struct ItemCard: View {
   @Environment(\.openDetails) private var openDetails
   /// The Continue Watching card this is, which another screen may have.
   var card: ContinueItem?
+  /// It was added lately.
+  var new = false
 
   private var opensPage: Bool { item.opens || !(card != nil || item.hasVersions || item.isLive) }
 
@@ -439,6 +470,7 @@ struct ItemCard: View {
           .frame(height: 3)
         }
       }
+      .overlay(alignment: .topLeading) { if new { CardBadge(text: t("New")) } }
       .overlay(alignment: .topTrailing) { if item.watched { WatchedMark() } }
       .clipShape(RoundedRectangle(cornerRadius: landscape ? 12 : 8))
       .contentShape(Rectangle())
