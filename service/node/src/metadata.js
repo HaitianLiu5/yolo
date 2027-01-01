@@ -618,6 +618,15 @@ export function createMetadata({
           ...(details.series ? { series: { title: details.series.title, season: details.series.season, episode: details.series.episode } } : {}),
           ...(details.poster || details.show?.poster ? { poster: details.poster ?? details.show.poster } : {}),
           ...(picture ? { thumbnail: picture } : {}),
+          ...(details.backdrop ? { backdrop: details.backdrop } : {}),
+          about: {
+            ...item.about,
+            description: details.description ?? null,
+            genres: details.genres ?? [],
+            people: (details.people ?? []).map(({ name, role }) => ({ name, role })),
+            rating: details.ratings?.[0]?.value ?? null,
+            contentRating: details.contentRating ?? null,
+          },
         };
       }));
     },
@@ -625,13 +634,14 @@ export function createMetadata({
     /**
      * Listed items' titles in `language`, from the caches alone: for each of
      * `items` ({ source, title, kind? }) { title, episodeTitle? }, or null to
-     * keep its own. `pending` says some were queued to be looked up, one at a
+     * keep its own. An item with `about` ({ description, genres }) has those
+     * answered under `about` too, as its details show them. `pending` says some were queued to be looked up, one at a
      * time, and may have a title when asked again.
      */
     async titles(items, language) {
       let pending = false;
-      const titles = await Promise.all(items.map(async ({ source, title, kind }) => {
-        if (!registry.list().length || kind === "event" || writtenIn(title, language)) return null;
+      const titles = await Promise.all(items.map(async ({ source, title, kind, about = null }) => {
+        if (!registry.list().length || kind === "event" || (writtenIn(title, language) && !about)) return null;
         const key = sourceKey(source);
         const later = () => {
           pending = true;
@@ -646,7 +656,11 @@ export function createMetadata({
         }
         const metadata = await build(entry, key, { cachedOnly: true, shown: language }).catch(() => null);
         if (metadata?.stale) later();
-        return metadata?.from ? titleIn({ title, kind }, metadata.details, language) : null;
+        if (!metadata?.from) return null;
+        const shown = titleIn({ title, kind }, metadata.details, language);
+        if (!about) return shown;
+        const { description, genres } = inLanguage({ kind, ...about }, metadata.details, language);
+        return { ...shown, about: { description, genres } };
       }));
       return { titles, pending };
     },

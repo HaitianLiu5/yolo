@@ -66,7 +66,11 @@ function presentItem(sourceId, item) {
   const { artwork: _artwork, parents: _parents, ...fields } = item;
   const id = `${sourceId}:${item.id}`;
   const parents = parentsOf(sourceId, item);
-  return { ...fields, id, thumbnail: thumbnailOf(id, item), ...(parents.length ? { parents } : {}) };
+  return {
+    ...fields, id, thumbnail: thumbnailOf(id, item),
+    ...(item.backdrop === true ? { backdrop: artworkUrl(id, "backdrop") } : {}),
+    ...(parents.length ? { parents } : {}),
+  };
 }
 
 const presentLibrary = (sourceId, library) => ({ ...library, id: `${sourceId}:${library.id}`, source: sourceId });

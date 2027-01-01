@@ -1,0 +1,28 @@
+# Bilingual-pair consistency record for 2027-01-01-home-recommendations.md (.agents/notes/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   npm run verify-translation-pairing -- --write .agents/notes/implemented/feature/2027-01-01-home-recommendations.md
+/agent-note-a-home-that-recommends-from-what-was-watched:
+  en: 33a2ddb50fadf890
+  zh: 583cf60503072828
+/agent-note-a-home-that-recommends-from-what-was-watched/problem:
+  en: a4b0f4a8215bdf4c
+  zh: 687cb17e00380f5f
+/agent-note-a-home-that-recommends-from-what-was-watched/decision:
+  en: 4d8884d1ae4d1175
+  zh: a53e952c6f600075
+/agent-note-a-home-that-recommends-from-what-was-watched/decision/what-the-home-shows:
+  en: 41a89c8b68f63ce0
+  zh: d66d5529b1ae7fe5
+/agent-note-a-home-that-recommends-from-what-was-watched/decision/how-a-title-scores:
+  en: a9811028a942e0dc
+  zh: c17c2bc6bd702b10
+/agent-note-a-home-that-recommends-from-what-was-watched/decision/who-does-what:
+  en: a0f88736adfc324a
+  zh: 533f5a0398b41eb6
+/agent-note-a-home-that-recommends-from-what-was-watched/alternatives-considered:
+  en: 4ecf2bdfe70324ab
+  zh: 44e1f590ab2cbb8c
+/agent-note-a-home-that-recommends-from-what-was-watched/consequences:
+  en: d25b330879ea1e39
+  zh: 3dae55c91ec854d8

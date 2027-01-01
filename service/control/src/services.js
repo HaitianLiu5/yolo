@@ -220,19 +220,25 @@ export function createServices({
     if (!language) return items;
     return (await translated(items)).map((item) => {
       if (!item?.title) return item;
-      const title = inScript(item.title, language);
-      const episodeTitle = item.episodeTitle ? inScript(item.episodeTitle, language) : null;
-      if (title === item.title && (!episodeTitle || episodeTitle === item.episodeTitle)) return item;
-      return { ...item, title, originalTitle: item.originalTitle ?? item.title, ...(episodeTitle ? { episodeTitle } : {}) };
+      const { title, ...words } = detailsInScript({
+        title: item.title,
+        ...(item.episodeTitle ? { episodeTitle: inScript(item.episodeTitle, language) } : {}),
+        ...(item.description ? { description: item.description } : {}),
+        ...(item.genres ? { genres: item.genres } : {}),
+      }, language);
+      return { ...item, ...words, ...(title === item.title ? {} : { title, originalTitle: item.originalTitle ?? item.title }) };
     });
   }
 
   async function translated(items) {
     const wanted = items.flatMap((item, index) => {
-      if (!item?.title || writtenIn(item.title, language)) return [];
+      // One that says more than its title, the home's large picture, has
+      // that put in the language too.
+      const about = item?.description ? { description: item.description, genres: item.genres ?? [] } : null;
+      if (!item?.title || (writtenIn(item.title, language) && !about)) return [];
       try {
         const source = item.source ?? sourceFromRef(item.id);
-        return source?.plugin ? [{ index, source, title: item.title, kind: item.kind ?? null }] : [];
+        return source?.plugin ? [{ index, source, title: item.title, kind: item.kind ?? null, ...(about ? { about } : {}) }] : [];
       } catch {
         return [];
       }
@@ -250,7 +256,7 @@ export function createServices({
       if (!found) return;
       const item = items[index];
       shown[index] = {
-        ...item, title: found.title, originalTitle: item.title,
+        ...item, ...(found.title ? { title: found.title, originalTitle: item.title } : {}), ...found.about,
         ...(item.episodeTitle && found.episodeTitle ? { episodeTitle: found.episodeTitle } : {}),
       };
     });
@@ -1480,6 +1486,42 @@ export function createServices({
         items: row.items.map((item) => shown.get(item.id)).filter((item) => item && (item.live?.state === "live" || !item.watched)),
       })).filter((row) => row.items.length);
       return { available: true, rows, reading: Boolean(answer.reading), generatedAt: answer.generatedAt ?? null };
+    },
+
+    // The home's large picture and the rows from the owner's libraries, as
+    // the node builds them from this profile's plays (Agent Note
+    // 2027-01-01-home-recommendations). An older node has none.
+    async homeRows() {
+      const owner = await viewer();
+      const [plays, dismissed] = await Promise.all([feedStore.homePlays(db, owner), feedStore.dismissedKeys(db, userId, profileOf(owner))]);
+      let answer;
+      try {
+        answer = await node.post("/internal/v1/home/rows", { plays, hidden: [...dismissed] }, { timeoutMs: METADATA_TIMEOUT_MS });
+      } catch (error) {
+        if (error?.code === "not_found") return { available: false, hero: [], rows: [] };
+        throw error;
+      }
+      const hero = answer.hero ?? [];
+      const rows = answer.rows ?? [];
+      const whys = [...hero, ...rows].map(({ why }) => why).filter((why) => why?.id);
+      const listed = new Map([...rows.flatMap((row) => row.items), ...hero].map((item) => [item.id, item]));
+      const [items, liked] = await Promise.all([
+        withHistory([...listed.values()]).then(inShownLanguage),
+        inShownLanguage(whys.map(({ id, title }) => ({ id, title }))),
+      ]);
+      const shown = new Map(items.map((item) => [item.id, item]));
+      const names = new Map(liked.map(({ id, title }) => [id, title]));
+      const named = (entry) => ({
+        ...entry,
+        ...(entry.genre ? { genre: inScript(entry.genre, language) } : {}),
+        ...(entry.why?.id ? { why: { ...entry.why, title: names.get(entry.why.id) ?? entry.why.title } } : {}),
+        ...(entry.why?.genre ? { why: { ...entry.why, genre: inScript(entry.why.genre, language) } } : {}),
+      });
+      return {
+        available: true,
+        hero: hero.map((item) => named({ ...item, ...shown.get(item.id), why: item.why })),
+        rows: rows.map((row) => named({ ...row, items: row.items.map((item) => shown.get(item.id)) })),
+      };
     },
 
     // A card's "Not interested" hides that item; "Stop following" mutes the
