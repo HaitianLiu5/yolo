@@ -2,6 +2,28 @@
 
 Each release of Yolo has one section here, newest first. The prose says what changed for an owner; the `yolo-upgrade` block is what `npm run yolo -- upgrade` reads before it asks the owner for approval: the internal protocol, the D1 migrations the release adds, new Worker secrets and node settings, new Cloudflare resources, whether the node restarts, whether a rollback needs the database restored, and the actions only a person can take. The format and the release procedure are in [versions and releases](.agents/notes/implemented/process/2026-10-13-versions-and-releases.md).
 
+## v0.26.1 (2027-01-01)
+
+Recommendations that suit what was watched.
+
+- **"Because you watched …" rows appear.** Plex's listing says only two genres and three people of each title, too few to find what is alike, so the home now reads each title's full record: every genre, and the first twelve people.
+- **A series is known as one,** by the start of its titles. The large picture shows one title of a series, and the recommended and genre rows put its others last.
+- **The home is steady from day to day.** The daily shuffle had outweighed what was watched.
+- **Upgrade order** is the usual one. There is no migration, and the protocols are unchanged. **Rollback** is the code alone.
+
+```yolo-upgrade
+{
+  "protocol": 1,
+  "migrations": [],
+  "secrets": [],
+  "settings": [],
+  "resources": [],
+  "node": "restart",
+  "rollback": "code",
+  "human": []
+}
+```
+
 ## v0.26.0 (2027-01-01)
 
 The new home comes to the iPhone, iPad, and Apple TV.

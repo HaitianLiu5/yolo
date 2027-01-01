@@ -213,6 +213,8 @@ export async function plexFixture(t, dir, { viewOffset = 0, duration = 12000, or
     part.Stream.unshift({ id: 10, streamType: 1, codec: "h264", bitDepth: 8, width: 320, height: 180 });
   }
   const shelf = makeShelf(movie);
+  // A listing says no more of a title than Plex does.
+  const asListed = (item) => ({ ...item, ...(item.Genre ? { Genre: item.Genre.slice(0, 2) } : {}), ...(item.Role ? { Role: item.Role.slice(0, 1) } : {}) });
   const picture = shelfPicture(dir);
   const url = await listen(t, async (req, res) => {
     const { pathname, searchParams } = new URL(req.url, "http://plex");
@@ -225,7 +227,7 @@ export async function plexFixture(t, dir, { viewOffset = 0, duration = 12000, or
     if (pathname === "/library/sections") return json({ MediaContainer: { Directory: [{ key: "1", title: "Movies", type: "movie" }, { key: "2", title: "Shows", type: "show" }, { key: "3", title: "Series", type: "show" }] } });
     const section = /^\/library\/sections\/([1-3])\/all$/.exec(pathname);
     if (section) {
-      const all = section[1] === "3" ? SERIES.map(({ newest: _newest, ...show }) => ({ ...show, type: "show" })) : shelf.all(section[1]);
+      const all = section[1] === "3" ? SERIES.map(({ newest: _newest, ...show }) => ({ ...show, type: "show" })) : shelf.all(section[1]).map(asListed);
       const listed = searchParams.get("type") === "4"
         ? all.map(({ ratingKey, addedAt }) => ({ ratingKey: `${ratingKey}1`, type: "episode", grandparentRatingKey: ratingKey, addedAt: SERIES.find((show) => show.ratingKey === ratingKey)?.newest ?? addedAt }))
         : all;
@@ -234,6 +236,9 @@ export async function plexFixture(t, dir, { viewOffset = 0, duration = 12000, or
     }
     const leaves = /^\/library\/metadata\/(\d+)\/allLeaves$/.exec(pathname);
     if (leaves) return json({ MediaContainer: { Metadata: shelf.leaves(leaves[1]) } });
+    // Several at once, which is where Plex says every genre and person.
+    const several = /^\/library\/metadata\/(\d+(?:,\d+)+)$/.exec(pathname)?.[1];
+    if (several) return json({ MediaContainer: { Metadata: several.split(",").map((key) => (key === "7" ? movie : shelf.find(key))).filter(Boolean) } });
     const shelved = shelf.find(/^\/library\/metadata\/(\d+)$/.exec(pathname)?.[1] ?? "");
     if (shelved) return json({ MediaContainer: { Metadata: [shelved] } });
     if (pathname === "/library/metadata/7") return json({ MediaContainer: { Metadata: [movie] } });

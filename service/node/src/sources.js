@@ -486,11 +486,12 @@ export function createSourceRegistry() {
       return { libraries: values, ...(unavailable.length ? { unavailable } : {}) };
     },
 
-    async items(libraryId, { offset = 0, limit = 50 } = {}) {
+    async items(libraryId, { offset = 0, limit = 50, full = false } = {}) {
       const { entry, localId } = parseLibraryId(libraryId);
       const page = {
         offset: Math.max(0, Math.floor(Number(offset) || 0)),
         limit: Math.min(200, Math.max(1, Math.floor(Number(limit) || 50))),
+        ...(full ? { full: true } : {}),
       };
       const result = (await method(entry, "items")(localId, page)) ?? {};
       return {

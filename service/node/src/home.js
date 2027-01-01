@@ -23,18 +23,26 @@ const TASTE_HALF_LIFE_MS = 60 * DAY_MS;
 // What the library itself marks as watched, with no word of when.
 const MARKED_WEIGHT = 0.15;
 
-// What two titles share weighs by how rare it is in the library, and a
-// person says more than a genre.
-const PART_WEIGHTS = Object.freeze({ genre: 1, director: 1.6, cast: 1.2 });
-const MAX_CAST = 6;
+// What two titles share weighs by how rare it is in the library, up to a
+// point: one actor in common does not outweigh every genre.
+const PART_WEIGHTS = Object.freeze({ series: 1.6, genre: 1.5, director: 1.1, cast: 0.7 });
+const RAREST = 5;
+const MAX_CAST = 10;
+// A title with little said about it is not wholly like every other of its genre.
+const MIN_LENGTH = 4;
 
-const SCORE = Object.freeze({ taste: 0.7, rating: 0.15, added: 0.1, day: 0.12 });
+const SCORE = Object.freeze({ taste: 0.7, rating: 0.15, added: 0.1, day: 0.04 });
 const ADDED_HALF_LIFE_MS = 30 * DAY_MS;
 const UNRATED = 0.6;
 
 const RECENT_WITHIN_MS = 120 * DAY_MS;
 const HERO_RECENT_WITHIN_MS = 30 * DAY_MS;
-const LIKE_AT_LEAST = 0.2;
+const LIKE_AT_LEAST = 0.33;
+// The large picture names one title watched, which has to be plain to see.
+const REASON_AT_LEAST = 0.4;
+// Two titles this alike are of one series or nearly: one is enough to see at a
+// glance, so the others come after the rest of what suits.
+const SAME_KIND = 0.55;
 const MAX_LIKE_ROWS = 2;
 const MAX_GENRE_ROWS = 2;
 // A shorter row says nothing the Movies and TV Shows rows do not.
@@ -51,18 +59,25 @@ function dayJitter(id, day) {
   return ((hash ^ (hash >>> 15)) >>> 0) / 2 ** 32;
 }
 
-function partsOf({ about }) {
+// What a title shares with the others of its series: "Name" of "Name: Part",
+// "Name 2", and "Name and the Something".
+const seriesOf = (title) => String(title ?? "").toLowerCase().split(/\s*[:：]\s*|\s[-–—]\s|\sand the\s/)[0]
+  .replace(/\s*\(\d{4}\)$/, "").replace(/\s+(?:\d{1,2}|[ivx]+)$/, "").trim();
+
+function partsOf({ title, about }) {
   const people = Array.isArray(about?.people) ? about.people.filter((person) => typeof person?.name === "string") : [];
   const named = (role) => people.filter((person) => (person.role ?? "cast") === role).map((person) => person.name);
+  const series = seriesOf(title);
   return [
+    ...(series ? [{ key: `series:${series}`, weight: PART_WEIGHTS.series }] : []),
     ...names(about?.genres, 6).map((name) => ({ key: `genre:${name.toLowerCase()}`, weight: PART_WEIGHTS.genre })),
     ...names(named("director"), 2).map((name) => ({ key: `director:${name.toLowerCase()}`, weight: PART_WEIGHTS.director })),
     ...names(named("cast"), MAX_CAST).map((name) => ({ key: `cast:${name.toLowerCase()}`, weight: PART_WEIGHTS.cast })),
   ];
 }
 
-function unit(vector) {
-  const length = Math.sqrt([...vector.values()].reduce((sum, value) => sum + value * value, 0));
+function unit(vector, atLeast = 0) {
+  const length = Math.max(atLeast, Math.sqrt([...vector.values()].reduce((sum, value) => sum + value * value, 0)));
   return length > 0 ? new Map([...vector].map(([key, value]) => [key, value / length])) : new Map();
 }
 
@@ -72,14 +87,19 @@ function likeness(left, right) {
   return sum;
 }
 
-/** Each title with its parts as a unit vector, a part weighing by how few titles have it. */
+/**
+ * Each title with its parts as a unit vector, a part weighing by how few
+ * titles have it. One no other title has says nothing of what is alike, and
+ * would only make the title look unlike everything.
+ */
 function withVectors(items) {
   const parts = items.map(partsOf);
   const having = new Map();
   for (const list of parts) for (const { key } of list) having.set(key, (having.get(key) ?? 0) + 1);
   return items.map((item, index) => ({
     item,
-    vector: unit(new Map(parts[index].map(({ key, weight }) => [key, weight * Math.log(1 + items.length / having.get(key))]))),
+    vector: unit(new Map(parts[index].filter(({ key }) => having.get(key) > 1)
+      .map(({ key, weight }) => [key, weight * Math.log(1 + items.length / Math.max(RAREST, having.get(key)))])), MIN_LENGTH),
   }));
 }
 
@@ -87,6 +107,18 @@ function playWeight(play, now) {
   const share = play.watched ? 1 : play.duration > 0 ? Math.min(1, play.position / play.duration) : UNKNOWN_SHARE;
   if (share < COUNTS_AFTER_SHARE && play.position < COUNTS_AFTER_SECONDS) return 0;
   return share * 2 ** (-Math.max(0, now - play.at) / TASTE_HALF_LIFE_MS);
+}
+
+// Alike enough to say so: by what they are, not by one actor in both.
+const KINDRED = /^(?:series|genre):/;
+const likeWatched = (seed, title) => ([...seed.vector.keys()].some((key) => KINDRED.test(key) && title.vector.has(key)) ? likeness(seed.vector, title.vector) : 0);
+
+/** The same titles, each that is nearly another before it moved behind the rest. */
+function varied(titles) {
+  const first = [];
+  const after = [];
+  for (const title of titles) (first.some((other) => likeness(other.vector, title.vector) >= SAME_KIND) ? after : first).push(title);
+  return [...first, ...after];
 }
 
 const startedHere = (item) => Boolean(item.watched || item.resumeAt || item.watchedEpisodes > 0);
@@ -135,14 +167,16 @@ export function buildHome(items, { plays = [], hidden = [], now = Date.now() } =
     };
   }).sort((left, right) => right.score - left.score);
 
+  const inVariety = varied(scored);
+
   // Why a title is here: the one watched it is most like, else the genre of
-  // it this profile watches most.
-  const genreOf = ({ item }) => names(item.about?.genres, 6)
-    .map((name) => ({ name, weight: wanted.get(`genre:${name.toLowerCase()}`) ?? 0 }))
+  // it that says most for this profile, rather than one half the library has.
+  const genreOf = ({ item, vector }) => names(item.about?.genres, 6)
+    .map((name) => ({ name, weight: (wanted.get(`genre:${name.toLowerCase()}`) ?? 0) * (vector.get(`genre:${name.toLowerCase()}`) ?? 0) }))
     .sort((left, right) => right.weight - left.weight)[0] ?? null;
   function whyOf(title) {
-    const [best] = seeds.map((seed) => ({ seed, like: likeness(seed.vector, title.vector) })).sort((left, right) => right.like - left.like);
-    if (best?.like >= LIKE_AT_LEAST) return { kind: "like", id: best.seed.item.id, title: best.seed.item.title };
+    const [best] = seeds.map((seed) => ({ seed, like: likeWatched(seed, title) })).sort((left, right) => right.like - left.like);
+    if (best?.like >= REASON_AT_LEAST) return { kind: "like", id: best.seed.item.id, title: best.seed.item.title };
     const genre = genreOf(title);
     return genre?.weight > 0 ? { kind: "genre", genre: genre.name } : null;
   }
@@ -154,12 +188,12 @@ export function buildHome(items, { plays = [], hidden = [], now = Date.now() } =
   const hero = [];
   const shown = new Set();
   const lines = [
-    scored.filter(pictured).map((title) => ({ title, why: whyOf(title) })),
+    inVariety.filter(pictured).map((title) => ({ title, why: whyOf(title) })),
     recent.filter((title) => pictured(title) && now - added(title) <= HERO_RECENT_WITHIN_MS).map((title) => ({ title, why: { kind: "recent" } })),
   ];
   for (let turn = 0; hero.length < LIMITS.hero && lines.some((line) => line.length); turn += 1) {
     const next = lines[turn % lines.length].shift();
-    if (!next || shown.has(next.title.item.id)) continue;
+    if (!next || shown.has(next.title.item.id) || hero.some(({ title }) => likeness(title.vector, next.title.vector) >= SAME_KIND)) continue;
     shown.add(next.title.item.id);
     hero.push(next);
   }
@@ -174,16 +208,16 @@ export function buildHome(items, { plays = [], hidden = [], now = Date.now() } =
   const likeRows = [];
   for (const seed of seeds) {
     if (likeRows.length >= MAX_LIKE_ROWS) break;
-    const alike = scored.map((title) => ({ ...title, like: likeness(seed.vector, title.vector) }))
+    const alike = scored.map((title) => ({ ...title, like: likeWatched(seed, title) }))
       .filter(({ like }) => like >= LIKE_AT_LEAST).sort((left, right) => right.like - left.like);
     const row = take(alike, LIMITS.like);
     if (row.length) likeRows.push({ id: `like:${seed.item.id}`, role: "like", why: { kind: "like", id: seed.item.id, title: seed.item.title }, items: row });
   }
   // Without a play to go by, the order would be the library's ratings: not
   // something to call the owner's.
-  const picks = wanted.size ? take(scored, LIMITS.picks) : [];
+  const picks = wanted.size ? take(inVariety, LIMITS.picks) : [];
   const genres = new Map();
-  for (const title of scored) {
+  for (const title of inVariety) {
     for (const name of names(title.item.about?.genres, 6)) {
       const key = name.toLowerCase();
       const genre = genres.get(key) ?? { name, weight: wanted.get(`genre:${key}`) ?? 0, titles: [] };
@@ -231,7 +265,7 @@ export function createHome({ sources, listed = (items) => items, logger = silent
   async function readLibrary(library) {
     const items = [];
     while (items.length < MAX_PER_LIBRARY) {
-      const page = await sources.items(library.id, { offset: items.length, limit: PAGE });
+      const page = await sources.items(library.id, { offset: items.length, limit: PAGE, full: true });
       items.push(...await listed(page.items));
       if (page.items.length < PAGE || (page.total != null && items.length >= page.total)) break;
     }
