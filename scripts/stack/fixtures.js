@@ -214,7 +214,7 @@ export async function plexFixture(t, dir, { viewOffset = 0, duration = 12000, or
   }
   const shelf = makeShelf(movie);
   // A listing says no more of a title than Plex does.
-  const listed = (item) => ({ ...item, ...(item.Genre ? { Genre: item.Genre.slice(0, 2) } : {}), ...(item.Role ? { Role: item.Role.slice(0, 1) } : {}) });
+  const asListed = (item) => ({ ...item, ...(item.Genre ? { Genre: item.Genre.slice(0, 2) } : {}), ...(item.Role ? { Role: item.Role.slice(0, 1) } : {}) });
   const picture = shelfPicture(dir);
   const url = await listen(t, async (req, res) => {
     const { pathname, searchParams } = new URL(req.url, "http://plex");
@@ -227,7 +227,7 @@ export async function plexFixture(t, dir, { viewOffset = 0, duration = 12000, or
     if (pathname === "/library/sections") return json({ MediaContainer: { Directory: [{ key: "1", title: "Movies", type: "movie" }, { key: "2", title: "Shows", type: "show" }, { key: "3", title: "Series", type: "show" }] } });
     const section = /^\/library\/sections\/([1-3])\/all$/.exec(pathname);
     if (section) {
-      const all = section[1] === "3" ? SERIES.map(({ newest: _newest, ...show }) => ({ ...show, type: "show" })) : shelf.all(section[1]).map(listed);
+      const all = section[1] === "3" ? SERIES.map(({ newest: _newest, ...show }) => ({ ...show, type: "show" })) : shelf.all(section[1]).map(asListed);
       const listed = searchParams.get("type") === "4"
         ? all.map(({ ratingKey, addedAt }) => ({ ratingKey: `${ratingKey}1`, type: "episode", grandparentRatingKey: ratingKey, addedAt: SERIES.find((show) => show.ratingKey === ratingKey)?.newest ?? addedAt }))
         : all;
