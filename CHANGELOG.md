@@ -2,6 +2,28 @@
 
 Each release of Yolo has one section here, newest first. The prose says what changed for an owner; the `yolo-upgrade` block is what `npm run yolo -- upgrade` reads before it asks the owner for approval: the internal protocol, the D1 migrations the release adds, new Worker secrets and node settings, new Cloudflare resources, whether the node restarts, whether a rollback needs the database restored, and the actions only a person can take. The format and the release procedure are in [versions and releases](.agents/notes/implemented/process/2026-10-13-versions-and-releases.md).
 
+## v0.26.0 (2027-01-01)
+
+The new home comes to the iPhone, iPad, and Apple TV.
+
+- **On the iPhone and iPad a large picture opens the home:** one title at a time from your own libraries, with its synopsis, rating, and why it is there. Swipe for the next, or press Play or Details.
+- **Recently added, Recommended for you, Because you watched …, and your genres** are rows on all three, the Apple TV included, as on the web.
+- **The badge on a new card** is right in Chinese.
+- **Upgrade order** is the usual one. There is no migration, and the protocols are unchanged. **Rollback** is the code alone.
+
+```yolo-upgrade
+{
+  "protocol": 1,
+  "migrations": [],
+  "secrets": [],
+  "settings": [],
+  "resources": [],
+  "node": "restart",
+  "rollback": "code",
+  "human": []
+}
+```
+
 ## v0.25.0 (2027-01-01)
 
 Movies and TV shows put what is new and not watched yet first, the same on every screen.

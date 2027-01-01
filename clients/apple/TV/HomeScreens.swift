@@ -65,8 +65,14 @@ struct HomeScreen: View {
             if !watching.isEmpty {
               ContinueShelf(cards: watching)
             }
+            if let recent = browser.home.recent {
+              Shelf(title: Text(recent.title), items: recent.items, landscape: true, new: recent.new())
+            }
             FeedShelf(title: Text("New for you"), items: browser.feed.row("new"))
             FeedShelf(title: Text("Replays"), items: browser.feed.row("replays"))
+            ForEach(browser.home.suited) { row in
+              Shelf(title: Text(row.title), items: row.items, landscape: false)
+            }
             ForEach(browser.events) { row in
               Shelf(title: Text(row.library.title), items: row.items, landscape: true)
             }
@@ -80,7 +86,7 @@ struct HomeScreen: View {
             } else if browser.pending.contains(.shows) {
               SkeletonShelf(landscape: false)
             }
-            if browser.loaded && browser.feed.rows.isEmpty && model.continueWatching.isEmpty && browser.events.isEmpty && browser.movies.isEmpty && browser.shows.isEmpty && browser.error == nil {
+            if browser.loaded && browser.feed.rows.isEmpty && browser.home.rows.isEmpty && model.continueWatching.isEmpty && browser.events.isEmpty && browser.movies.isEmpty && browser.shows.isEmpty && browser.error == nil {
               Text("Nothing here yet")
                 .foregroundStyle(.secondary)
             }
@@ -109,6 +115,8 @@ struct Shelf: View {
   let landscape: Bool
   /// Its cards play at a press, as a show's episodes do on its page.
   var plays = false
+  /// The cards that say New.
+  var new: Set<String> = []
 
   var body: some View {
     VStack(alignment: .leading, spacing: 20) {
@@ -116,7 +124,7 @@ struct Shelf: View {
       ScrollView(.horizontal) {
         LazyHStack(alignment: .top, spacing: 48) {
           ForEach(items) { item in
-            ItemCard(item: item, landscape: landscape, plays: plays)
+            ItemCard(item: item, landscape: landscape, plays: plays, new: new.contains(item.id))
           }
         }
         .padding(.horizontal, 80)
@@ -179,6 +187,8 @@ struct ItemCard: View {
   var card: ContinueItem?
   /// A press plays it, where its page is not what the card is for.
   var plays = false
+  /// It was added lately.
+  var new = false
 
   private var opensPage: Bool { item.opens || !(plays || card != nil || item.hasVersions || item.isLive) }
 
@@ -219,11 +229,27 @@ struct ItemCard: View {
           .padding(12)
         }
       }
+      .overlay(alignment: .topLeading) { if new { CardBadge(text: t("New")) } }
       .overlay(alignment: .topTrailing) {
         if item.watched {
           Image(systemName: "checkmark.circle.fill").font(.title3).foregroundStyle(.white, .black.opacity(0.5)).padding(10)
         }
       }
+  }
+}
+
+/// What a card's corner says: New, a start time, or Live.
+struct CardBadge: View {
+  let text: String
+  var live = false
+
+  var body: some View {
+    Text(text)
+      .font(.caption2.bold())
+      .padding(.horizontal, 10).padding(.vertical, 4)
+      .background(live ? Color.red : Color.black.opacity(0.6), in: Capsule())
+      .foregroundStyle(.white)
+      .padding(12)
   }
 }
 
@@ -300,12 +326,7 @@ struct FeedCard: View {
     .frame(width: 400, height: 225)
     .overlay(alignment: .topLeading) {
       if let badge = item.badgeText {
-        Text(badge)
-          .font(.caption2.bold())
-          .padding(.horizontal, 10).padding(.vertical, 4)
-          .background(item.isLive ? Color.red : Color.black.opacity(0.6), in: Capsule())
-          .foregroundStyle(.white)
-          .padding(12)
+        CardBadge(text: badge, live: item.isLive)
       }
     }
     .overlay(alignment: .bottom) {

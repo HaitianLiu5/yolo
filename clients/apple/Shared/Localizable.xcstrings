@@ -343,6 +343,26 @@
         }
       }
     },
+    "Because you watch %@" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "因为你常看%@"
+          }
+        }
+      }
+    },
+    "Because you watched %@" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "因为你看过《%@》"
+          }
+        }
+      }
+    },
     "Best Quality" : {
       "localizations" : {
         "zh-Hans" : {
@@ -1224,6 +1244,16 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
+            "value" : "新"
+          }
+        }
+      }
+    },
+    "New Conversation" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
             "value" : "新对话"
           }
         }
@@ -1611,6 +1641,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "实时连接"
+          }
+        }
+      }
+    },
+    "Recently added" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最近添加"
+          }
+        }
+      }
+    },
+    "Recommended for you" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "为你推荐"
           }
         }
       }

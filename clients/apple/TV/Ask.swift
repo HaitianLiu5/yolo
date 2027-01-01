@@ -13,7 +13,7 @@ struct AskScreen: View {
           Text(ask.title ?? ask.label).font(.title2.bold()).lineLimit(1)
           Spacer()
           Button("History") { showingHistory = true }
-          Button("New") { ask.newConversation() }
+          Button("New Conversation") { ask.newConversation() }
         }
         if ask.availability?.available == false {
           Text(ask.availability?.reason ?? t("No agent answers on this Yolo.")).foregroundStyle(.secondary)

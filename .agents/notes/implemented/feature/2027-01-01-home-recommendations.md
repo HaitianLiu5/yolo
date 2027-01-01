@@ -36,6 +36,7 @@ A row needs four titles. A title stands in one of the large picture, the recomme
 - **The control plane** answers `GET /v1/home/rows`: it sends the profile's plays and dismissals to `POST /internal/v1/home/rows`, then lays history and the screen's language over the answer. An older node has no such route, and the home then has neither the picture nor the rows.
 - **The node** reads at most the 1,000 newest titles of each movie and show library and keeps them for 10 minutes, after which it still answers at once and reads them again behind. It keeps nothing of the plays.
 - **The web player** draws the answer in [`home-rows.js`](../../../../clients/player/src/home-rows.js) and keeps the last one on the device, so a start shows it before Yolo answers. The pictures take turns every nine seconds until the person touches them. They stand still in the car, where the in-car design rules out a page that moves by itself, and with reduced motion; a swipe or a dot turns them there.
+- **The Apple apps** read the answer with [`Home.swift`](../../../../clients/apple/YoloKit/Sources/YoloKit/Home.swift) and draw the same order of rows. The iPhone and iPad picture runs under the status bar and a swipe turns it. The Apple TV has the rows without the large picture.
 
 ## Alternatives considered
 
