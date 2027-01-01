@@ -408,6 +408,21 @@ extension APIClient {
     return try await request(path)["items"]?.array?.compactMap(MediaItem.init(library:)) ?? []
   }
 
+  /// Every movie (`movie`) or show (`show`), whichever library holds it, in
+  /// Yolo's order: not watched yet first, newest first.
+  public func row(of type: String) async throws -> [MediaItem] {
+    var items: [MediaItem] = []
+    var seen = Set<String>()
+    var offset = 0
+    while true {
+      let answer = try await request("/v1/library/rows/\(type)?offset=\(offset)&limit=200")
+      let page = answer["items"]?.array ?? []
+      items += page.compactMap(MediaItem.init(library:)).filter { seen.insert($0.id).inserted }
+      offset += page.count
+      if page.isEmpty || offset >= answer["total"]?.int ?? 0 { return items }
+    }
+  }
+
   /// A show's episodes (or another item's children), with the parent's title.
   public func children(of item: MediaItem) async throws -> (title: String?, items: [MediaItem]) {
     let answer = try await request("/v1/library/items/\(Self.segment(item.id))/children")

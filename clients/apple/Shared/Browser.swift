@@ -12,8 +12,8 @@ struct EventRow: Identifiable {
 }
 
 /// What the home screen shows, from the owner's server: history first, then
-/// the movie library, the show libraries, and each library of events, as the
-/// player's home does.
+/// the movies, the shows, and each library of events, as the player's home
+/// does.
 @MainActor @Observable
 final class Browser {
   let api: APIClient
@@ -50,22 +50,15 @@ final class Browser {
     if case .failure(let error) = history { failure = error }
     if case .success(let libraries) = libraries {
       if !libraries.contains(where: { $0.type == "show" }) { settled(.shows) }
-      if let movieLibrary = libraries.first(where: { $0.type == "movie" }) {
-        switch await Self.attempt({ try await self.api.items(in: movieLibrary) }) {
-        case .success(let items): movies = items
-        case .failure(let error): failure = error
-        }
+      switch await Self.attempt({ try await self.row(of: "movie", in: libraries) }) {
+      case .success(let items): movies = items
+      case .failure(let error): failure = error
       }
       settled(.movies)
-      var shows: [MediaItem] = []
-      var seen = Set<String>()
-      for library in libraries where library.type == "show" {
-        switch await Self.attempt({ try await self.api.items(in: library) }) {
-        case .success(let items): shows += items.filter { seen.insert($0.id).inserted }
-        case .failure(let error): failure = error
-        }
+      switch await Self.attempt({ try await self.row(of: "show", in: libraries) }) {
+      case .success(let items): shows = items
+      case .failure(let error): failure = error
       }
-      self.shows = shows
       settled(.shows)
       var events: [EventRow] = []
       for library in libraries where library.type == "event" {
@@ -86,6 +79,23 @@ final class Browser {
     guard !Task.isCancelled else { return }
     pending = []
     loaded = true
+  }
+
+  /// The Movies or Shows row, in Yolo's order. A server before 0.23 has no
+  /// such row: its libraries one after another.
+  private func row(of type: String, in libraries: [Library]) async throws -> [MediaItem] {
+    let libraries = libraries.filter { $0.type == type }
+    guard !libraries.isEmpty else { return [] }
+    do {
+      return try await api.row(of: type)
+    } catch let error as YoloAPIError where error.status == 404 {
+      var items: [MediaItem] = []
+      var seen = Set<String>()
+      for library in libraries {
+        items += try await api.items(in: library).filter { seen.insert($0.id).inserted }
+      }
+      return items
+    }
   }
 
   /// The row came, or there is none: its skeleton goes, unless the view
