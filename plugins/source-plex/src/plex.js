@@ -197,6 +197,8 @@ export function tracksFromPart(part) {
 
 // A large section's episodes take Plex longer than its other answers.
 const EPISODES_TIMEOUT_MS = 20_000;
+const RECORDS_AT_ONCE = 100;
+const MAX_PEOPLE = 12;
 
 export function createPlex({ url, token, fetchImpl = (...args) => fetch(...args), timeoutMs = 10_000 }) {
   const configured = Boolean(url && token);
@@ -255,6 +257,28 @@ export function createPlex({ url, token, fetchImpl = (...args) => fetch(...args)
     return added;
   }
 
+  // A listing says two genres and three people of each title; its own record
+  // says them all. Read many at a time, and kept until Plex changes one.
+  const records = new Map();
+  async function fullRecords(listed) {
+    const wanted = listed.filter((m) => records.get(String(m.ratingKey))?.updatedAt !== m.updatedAt);
+    for (let start = 0; start < wanted.length; start += RECORDS_AT_ONCE) {
+      const keys = wanted.slice(start, start + RECORDS_AT_ONCE).map((m) => plexKey(m.ratingKey));
+      try {
+        const data = await json(`/library/metadata/${keys.join(",")}?excludeElements=Media`, { timeout: EPISODES_TIMEOUT_MS });
+        for (const { ratingKey, updatedAt, Genre, Director, Role } of data.MediaContainer?.Metadata || []) {
+          records.set(String(ratingKey), { updatedAt, Genre, Director, Role: (Role || []).slice(0, MAX_PEOPLE) });
+        }
+      } catch {
+        // What the listing said stands.
+      }
+    }
+    return listed.map((m) => {
+      const { updatedAt: _updatedAt, ...record } = records.get(String(m.ratingKey)) ?? {};
+      return { ...m, ...Object.fromEntries(Object.entries(record).filter(([, value]) => value)) };
+    });
+  }
+
   // `include` asks for more of the item, such as { includeMarkers: 1 }.
   async function metadata(ratingKey, include = null) {
     const query = include ? `?${new URLSearchParams(include)}` : "";
@@ -286,8 +310,9 @@ export function createPlex({ url, token, fetchImpl = (...args) => fetch(...args)
       return (data.MediaContainer?.Directory || []).map((d) => ({ id: String(d.key), title: d.title, type: d.type }));
     },
 
-    // Newest first; a show is as new as its newest episode.
-    async libraryItems(sectionKey, { offset = 0, limit = 50 } = {}) {
+    // Newest first; a show is as new as its newest episode. `full` has every
+    // genre and the people of each title.
+    async libraryItems(sectionKey, { offset = 0, limit = 50, full = false } = {}) {
       const key = plexKey(sectionKey);
       const section = ((await json("/library/sections")).MediaContainer?.Directory || []).find((one) => String(one.key) === key);
       const shows = section?.type === "show";
@@ -303,7 +328,7 @@ export function createPlex({ url, token, fetchImpl = (...args) => fetch(...args)
       return {
         total: data.MediaContainer?.totalSize ?? null,
         offset,
-        items: (data.MediaContainer?.Metadata || []).map((m) => {
+        items: (full ? await fullRecords(data.MediaContainer?.Metadata || []) : data.MediaContainer?.Metadata || []).map((m) => {
           const item = itemFromMetadata(m);
           return newest.has(item.id) ? { ...item, about: { ...item.about, addedAt: newest.get(item.id) } } : item;
         }),
